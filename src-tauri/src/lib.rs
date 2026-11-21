@@ -1,5 +1,8 @@
 mod app;
+mod art;
 mod cheats;
+mod framework_dl;
+mod sources;
 
 use tauri::Manager;
 
@@ -15,9 +18,18 @@ pub fn run() {
             app::overview,
             app::select_game,
             app::detect_games,
+            app::cancel_detect,
             app::add_game,
             app::remove_game,
             app::game_view,
+            app::reshade_state,
+            app::reshade_import,
+            app::reshade_use,
+            app::reshade_install,
+            app::reshade_remove,
+            app::open_nexus,
+            app::framework_install,
+            app::framework_remove,
             app::game_art,
             app::import_mods,
             app::set_mod_option,
@@ -33,6 +45,7 @@ pub fn run() {
             app::install_cheats,
             app::remove_cheats,
             app::set_cheat,
+            app::set_cheat_value,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Hilt");

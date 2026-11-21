@@ -2,7 +2,7 @@
 //! time). Per game, an engine-side script (for RE Engine: a REFramework Lua autorun) reads
 //! `<data_dir>/cheats.ini` and reports what it is doing in `<data_dir>/cheats_status.json`.
 
-use hilt_core::catalog::{Catalog, Cheat, Engine, Game, Readout, Status};
+use hilt_core::catalog::{Args, Catalog, Cheat, Control, Engine, Game, Readout, Status};
 use include_dir::{Dir, include_dir};
 use serde::Serialize;
 use serde_json::Value;
@@ -39,11 +39,23 @@ pub fn catalog() -> &'static Catalog {
     })
 }
 
-/// The catalog entry for a game, if Hilt has cheats for it.
-pub fn entry(known_id: Option<&str>) -> Option<(&'static Game, &'static Engine)> {
+/// The cheat list for a game: its own catalog entry if Hilt has one, otherwise the pack for
+/// the engine found in its folder (any RE Engine game gets the RE Engine pack).
+pub fn entry(dir: &Path, known_id: Option<&str>) -> Option<(&'static Game, &'static Engine)> {
     let cat = catalog();
-    let g = cat.game(known_id?)?;
-    Some((g, cat.engine_of(g)))
+    if let Some(g) = known_id.and_then(|id| cat.game(id)) {
+        return Some((g, cat.engine_of(g)));
+    }
+    // A game added by hand or by detection: match the catalog by an exe in its folder.
+    if let Some(g) = cat.games.values().find(|g| g.exe.iter().any(|e| dir.join(e).is_file())) {
+        return Some((g, cat.engine_of(g)));
+    }
+    let engine_id = match hilt_core::detect::engine_of(dir) {
+        hilt_core::detect::Engine::ReEngine => "re-engine",
+        _ => return None,
+    };
+    let e = cat.engines.get(engine_id)?;
+    Some((e.pack.as_ref()?, e))
 }
 
 struct Paths {
@@ -73,6 +85,11 @@ pub struct CheatRow {
     verified: bool,
     notes: String,
     readout: Option<Readout>,
+    control: Control,
+    args: Option<Args>,
+    /// Toggle: 0/1. Number/slider: the value. Button: how many times it was pressed.
+    value: f64,
+    /// Toggle on, or a number/slider away from its default.
     on: bool,
 }
 
@@ -114,10 +131,31 @@ fn read_cfg(p: &Path) -> BTreeMap<String, String> {
     map
 }
 
+/// What a cheat holds when nothing has been set: off, or its default value.
+fn default_value(c: &Cheat) -> f64 {
+    c.args.as_ref().map(|a| a.default).unwrap_or(0.0)
+}
+
+fn value_of(c: &Cheat, map: &BTreeMap<String, String>) -> f64 {
+    let v = map.get(&c.id).and_then(|s| s.parse::<f64>().ok());
+    match (&c.args, v) {
+        (Some(a), Some(v)) => a.fit(v),
+        (None, Some(v)) => v,
+        (_, None) => default_value(c),
+    }
+}
+
+/// Numbers without a trailing `.0`, so `1`, `2.5`, `-15`.
+fn fmt_num(v: f64) -> String {
+    if v.fract() == 0.0 && v.abs() < 1e15 { format!("{}", v as i64) } else { format!("{v}") }
+}
+
 fn write_cfg(p: &Path, cheats: &[Cheat], map: &BTreeMap<String, String>) -> std::io::Result<()> {
-    let mut out = String::from("# Hilt cheats. Written by Hilt and by in-game hotkeys. 1 = on, 0 = off.\n");
+    let mut out = String::from(
+        "# Hilt cheats. Written by Hilt and by in-game hotkeys.\n# Switches: 1 = on, 0 = off. Numbers and sliders: the value. Buttons: a counter.\n",
+    );
     for c in cheats {
-        out.push_str(&format!("{}={}\n", c.id, map.get(&c.id).map(String::as_str).unwrap_or("0")));
+        out.push_str(&format!("{}={}\n", c.id, fmt_num(value_of(c, map))));
     }
     out.push_str(&format!("hotkeys={}\n", map.get("hotkeys").map(String::as_str).unwrap_or("1")));
     hilt_core::paths::write_atomic(p, out.as_bytes())
@@ -144,7 +182,7 @@ fn unsupported(framework_ok: bool) -> CheatState {
 }
 
 pub fn state(dir: &Path, known_id: Option<&str>, framework_ok: bool) -> CheatState {
-    let Some((g, e)) = entry(known_id) else { return unsupported(framework_ok) };
+    let Some((g, e)) = entry(dir, known_id) else { return unsupported(framework_ok) };
     let p = paths(dir, g, e);
     let cfg = read_cfg(&p.cfg);
     let script = fs::read_to_string(&p.script).ok();
@@ -201,7 +239,14 @@ pub fn state(dir: &Path, known_id: Option<&str>, framework_ok: bool) -> CheatSta
                 verified: c.status == Status::Verified,
                 notes: c.notes.clone(),
                 readout: c.readout.clone(),
-                on: cfg.get(&c.id).map(|v| v == "1").unwrap_or(false),
+                control: c.control,
+                args: c.args.clone(),
+                value: value_of(c, &cfg),
+                on: match c.control {
+                    Control::Toggle => value_of(c, &cfg) == 1.0,
+                    Control::Number | Control::Slider => (value_of(c, &cfg) - default_value(c)).abs() > 1e-9,
+                    Control::Button => false,
+                },
             })
             .collect(),
         values: status.get("values").cloned().unwrap_or(Value::Null),
@@ -210,13 +255,20 @@ pub fn state(dir: &Path, known_id: Option<&str>, framework_ok: bool) -> CheatSta
     }
 }
 
-fn need(known_id: Option<&str>) -> Result<(&'static Game, &'static Engine), String> {
-    entry(known_id).ok_or_else(|| "Hilt has no cheats for this game yet.".to_string())
+fn need(dir: &Path, known_id: Option<&str>) -> Result<(&'static Game, &'static Engine), String> {
+    entry(dir, known_id).ok_or_else(|| "Hilt has no cheats for this game yet.".to_string())
 }
 
 pub fn install(dir: &Path, known_id: Option<&str>) -> Result<(), String> {
-    let (g, e) = need(known_id)?;
+    let (g, e) = need(dir, known_id)?;
     let p = paths(dir, g, e);
+    // A game-specific script replaces the engine pack's (both would fight over cheats.ini).
+    if let Some(pack) = e.pack.as_ref().filter(|pk| pk.install_as != g.install_as) {
+        let old = dir.join(&e.script_dir).join(&pack.install_as);
+        if old.exists() {
+            fs::remove_file(&old).map_err(|e| e.to_string())?;
+        }
+    }
     hilt_core::paths::write_atomic(&p.script, g.script.as_bytes()).map_err(|e| e.to_string())?;
     if !p.cfg.exists() {
         write_cfg(&p.cfg, &g.cheats, &BTreeMap::new()).map_err(|e| e.to_string())?;
@@ -225,7 +277,7 @@ pub fn install(dir: &Path, known_id: Option<&str>) -> Result<(), String> {
 }
 
 pub fn uninstall(dir: &Path, known_id: Option<&str>) -> Result<(), String> {
-    let (g, e) = need(known_id)?;
+    let (g, e) = need(dir, known_id)?;
     let p = paths(dir, g, e);
     if p.script.exists() {
         fs::remove_file(p.script).map_err(|e| e.to_string())?;
@@ -233,8 +285,24 @@ pub fn uninstall(dir: &Path, known_id: Option<&str>) -> Result<(), String> {
     Ok(())
 }
 
+/// Set a number or slider (clamped and snapped to its limits), switch a toggle (non-zero = on),
+/// or press a button (its counter goes up by one; the script acts once per change).
+pub fn set_value(dir: &Path, known_id: Option<&str>, key: &str, value: f64) -> Result<(), String> {
+    let (g, e) = need(dir, known_id)?;
+    let c = g.cheats.iter().find(|c| c.id == key).ok_or("Unknown cheat.")?;
+    let p = paths(dir, g, e);
+    let mut map = read_cfg(&p.cfg);
+    let new = match c.control {
+        Control::Toggle => if value != 0.0 { 1.0 } else { 0.0 },
+        Control::Number | Control::Slider => c.args.as_ref().map(|a| a.fit(value)).unwrap_or(value),
+        Control::Button => value_of(c, &map) + 1.0,
+    };
+    map.insert(key.to_string(), fmt_num(new));
+    write_cfg(&p.cfg, &g.cheats, &map).map_err(|e| e.to_string())
+}
+
 pub fn set(dir: &Path, known_id: Option<&str>, key: &str, on: bool) -> Result<(), String> {
-    let (g, e) = need(known_id)?;
+    let (g, e) = need(dir, known_id)?;
     if key != "hotkeys" && !g.cheats.iter().any(|c| c.id == key) {
         return Err("Unknown cheat.".into());
     }
@@ -246,11 +314,14 @@ pub fn set(dir: &Path, known_id: Option<&str>, key: &str, on: bool) -> Result<()
 
 /// Turn every cheat off (used before removing the script).
 pub fn all_off(dir: &Path, known_id: Option<&str>) -> Result<(), String> {
-    let (g, e) = need(known_id)?;
+    let (g, e) = need(dir, known_id)?;
     let p = paths(dir, g, e);
     let mut map = read_cfg(&p.cfg);
     for c in &g.cheats {
-        map.insert(c.id.clone(), "0".into());
+        // Buttons keep their counter so the script doesn't see a press.
+        if c.control != Control::Button {
+            map.insert(c.id.clone(), fmt_num(default_value(c)));
+        }
     }
     write_cfg(&p.cfg, &g.cheats, &map).map_err(|e| e.to_string())
 }
@@ -258,6 +329,62 @@ pub fn all_off(dir: &Path, known_id: Option<&str>) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn re_engine_game_without_entry_gets_the_pack() {
+        let d = tempfile::tempdir().unwrap();
+        assert!(entry(d.path(), None).is_none());
+        fs::write(d.path().join("re_chunk_000.pak"), b"").unwrap();
+        let (g, e) = entry(d.path(), None).expect("pack");
+        assert_eq!(g.id, "re-engine-pack");
+        assert_eq!(e.id, "re-engine");
+        assert!(g.cheats.iter().any(|c| c.id == "game_speed"));
+        // A known game keeps its own list.
+        let (g, _) = entry(d.path(), Some("onimusha-wots")).unwrap();
+        assert_eq!(g.id, "onimusha-wots");
+    }
+
+    #[test]
+    fn catalog_game_found_by_exe_in_folder() {
+        let d = tempfile::tempdir().unwrap();
+        fs::write(d.path().join("re_chunk_000.pak"), b"").unwrap();
+        fs::write(d.path().join("re4.exe"), b"").unwrap();
+        let (g, _) = entry(d.path(), None).expect("re4");
+        assert_eq!(g.id, "re4");
+        assert_eq!(g.cheats.len(), 12);
+    }
+
+    #[test]
+    fn values_are_clamped_and_written() {
+        let d = tempfile::tempdir().unwrap();
+        fs::write(d.path().join("re_chunk_000.pak"), b"").unwrap();
+        install(d.path(), None).unwrap();
+        set_value(d.path(), None, "game_speed", 2.34).unwrap();
+        set_value(d.path(), None, "fov_add", 500.0).unwrap();
+        let ini = fs::read_to_string(d.path().join("reframework/data/hilt/cheats.ini")).unwrap();
+        assert!(ini.contains("game_speed=2.3\n"), "{ini}");
+        assert!(ini.contains("fov_add=60\n"), "{ini}");
+        let st = state(d.path(), None, true);
+        let speed = st.cheats.iter().find(|c| c.id == "game_speed").unwrap();
+        assert_eq!(speed.value, 2.3);
+        assert!(speed.on);
+        all_off(d.path(), None).unwrap();
+        let st = state(d.path(), None, true);
+        assert!(st.cheats.iter().all(|c| !c.on));
+        assert!(set_value(d.path(), None, "nope", 1.0).is_err());
+    }
+
+    #[test]
+    fn game_script_replaces_pack_script() {
+        let d = tempfile::tempdir().unwrap();
+        fs::write(d.path().join("re_chunk_000.pak"), b"").unwrap();
+        install(d.path(), None).unwrap();
+        let pack_script = d.path().join("reframework/autorun/hilt_engine.lua");
+        assert!(pack_script.exists());
+        install(d.path(), Some("onimusha-wots")).unwrap();
+        assert!(!pack_script.exists());
+        assert!(d.path().join("reframework/autorun/hilt_cheats.lua").exists());
+    }
 
     #[test]
     fn embedded_catalog_is_valid() {
@@ -283,7 +410,7 @@ mod tests {
         ] {
             assert!(keys.contains(&want), "{want:?}");
         }
-        let (_, e) = entry(Some("onimusha-wots")).unwrap();
+        let (_, e) = entry(Path::new("G"), Some("onimusha-wots")).unwrap();
         assert_eq!(paths(Path::new("G"), g, e).script_rel, "reframework/autorun/hilt_cheats.lua");
     }
 

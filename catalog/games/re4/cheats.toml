@@ -1,0 +1,138 @@
+# Resident Evil 4 (2023). The list follows the cheats Wand shows for this game; every
+# implementation is Hilt's own, written from REFramework type dumps of this build (probe.lua,
+# 21 Nov 2026: chainsaw.HitPoint, chainsaw.Item, chainsaw.InventoryManager, chainsaw.CharacterManager).
+# Number and slider hotkeys: the key steps the value up, Shift + the key steps it down.
+
+[[cheat]]
+id = "god_mode"
+name = "God Mode / Ignore Hits"
+category = "Player"
+control = "toggle"
+hotkey = "F1"
+help = "Enemy attacks don't hurt or stagger you."
+status = "untested"
+notes = "Turns on the game's own Invincible flag on Leon's HitPoint and skips damage aimed at him."
+readout = { type = "counter", key = "hits_ignored", text = "{n} hits ignored" }
+
+[[cheat]]
+id = "inf_health"
+name = "Unlimited Health"
+category = "Player"
+control = "toggle"
+hotkey = "F2"
+help = "You still get hit, but your health stays full and can't reach zero."
+status = "untested"
+notes = "Sets the game's NoDeath flag and refills HP to max every frame."
+readout = { type = "gauge", key = "hp" }
+
+[[cheat]]
+id = "max_health"
+name = "Edit Max Health"
+category = "Player"
+control = "number"
+hotkey = "F3"
+help = "Leon's maximum health. 0 keeps the game's own value. Health refills to the new max."
+status = "untested"
+notes = "Writes HitPoint.DefaultHitPoint; the original is put back at 0."
+args = { min = 0.0, max = 20000.0, step = 500.0, default = 0.0, unit = "" }
+
+[[cheat]]
+id = "inf_knife"
+name = "Unlimited Knife Durability"
+category = "Player"
+control = "toggle"
+hotkey = "F4"
+help = "Knives never lose durability."
+status = "untested"
+notes = "Skips chainsaw.Item.reduceDurability."
+readout = { type = "counter", key = "durability_saved", text = "{n} wear skipped" }
+
+[[cheat]]
+id = "set_pesetas"
+name = "Edit Pesetas"
+category = "Inventory"
+control = "number"
+hotkey = "F5"
+help = "Sets your pesetas when you change the number. 0 leaves them alone."
+status = "untested"
+notes = "InventoryManager.setPTAS; only written when this value changes."
+args = { min = 0.0, max = 9999999.0, step = 10000.0, default = 0.0, unit = "" }
+readout = { type = "number", key = "pesetas", text = "{n} pesetas" }
+
+[[cheat]]
+id = "inf_items"
+name = "Unlimited Items"
+category = "Inventory"
+control = "toggle"
+hotkey = "F6"
+help = "Using an item, firing or reloading never lowers its count."
+status = "untested"
+notes = "Skips chainsaw.Item.reduceCount."
+readout = { type = "counter", key = "items_saved", text = "{n} uses free" }
+
+[[cheat]]
+id = "inf_ammo"
+name = "Unlimited Ammo"
+category = "Weapons"
+control = "toggle"
+hotkey = "F7"
+help = "Shooting and reloading don't use ammo. Other items are used up normally."
+status = "untested"
+notes = "Skips chainsaw.Item.reduceCount while Leon is shooting or reloading."
+readout = { type = "counter", key = "ammo_saved", text = "{n} rounds free" }
+
+[[cheat]]
+id = "one_hit"
+name = "One-Hit Kills"
+category = "Weapons"
+control = "toggle"
+hotkey = "F8"
+help = "Any damage to an enemy kills it."
+status = "untested"
+notes = "Raises damage in chainsaw.HitPoint.addDamage for anything that isn't Leon."
+
+[[cheat]]
+id = "damage_mult"
+name = "Damage Multiplier"
+category = "Weapons"
+control = "slider"
+hotkey = "F9"
+help = "Multiplies the damage you deal. 1 is normal."
+status = "untested"
+notes = "Scales damage in chainsaw.HitPoint.addDamage for anything that isn't Leon."
+args = { min = 0.5, max = 10.0, step = 0.5, default = 1.0, unit = "x" }
+
+[[cheat]]
+id = "defense_mult"
+name = "Defense Multiplier"
+category = "Stats"
+control = "slider"
+hotkey = "F10"
+help = "Divides the damage you take. 2 means half damage. 1 is normal."
+status = "untested"
+notes = "Scales damage in chainsaw.HitPoint.addDamage for Leon."
+args = { min = 1.0, max = 10.0, step = 0.5, default = 1.0, unit = "x" }
+
+[[cheat]]
+id = "game_speed"
+name = "Game Speed"
+category = "Game"
+control = "slider"
+hotkey = "F11"
+help = "How fast everything runs. 1 is normal."
+status = "untested"
+notes = "Speed call found and read back in game on 21 Nov 2026 (build 5 Mar 2026). Not yet seen changing speed."
+args = { min = 0.1, max = 5.0, step = 0.1, default = 1.0, unit = "x" }
+readout = { type = "number", key = "speed", text = "Game runs at {n}x" }
+
+[[cheat]]
+id = "fov_add"
+name = "Change FOV"
+category = "Game"
+control = "number"
+hotkey = "F12"
+help = "Degrees added to the camera's field of view. 0 is the game's own view."
+status = "untested"
+notes = "Camera FOV found in game (35). Still to see whether a change sticks while playing."
+args = { min = -20.0, max = 60.0, step = 5.0, default = 0.0, unit = "°" }
+readout = { type = "number", key = "fov", text = "FOV {n}" }

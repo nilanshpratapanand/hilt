@@ -1,0 +1,7 @@
+# Cheats every RE Engine game gets when Hilt has no game-specific list for it.
+# They only use engine-level objects (the application clock and the active camera), so they
+# don't depend on any one game's classes. Each one checks in game that what it calls exists
+# and reports back, so Hilt can tell you whether it works on your game and build.
+name = "RE Engine pack"
+script = "cheats.lua"
+install_as = "hilt_engine.lua"

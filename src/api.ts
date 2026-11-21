@@ -26,6 +26,8 @@ export interface Frameworks {
   loose_file_loader: boolean | null;
   load_pak_directory: boolean | null;
   re_engine: boolean;
+  /** Release tag when Hilt installed REFramework ('local' for a picked zip). */
+  hilt_reframework: string | null;
 }
 
 export interface ModView {
@@ -60,15 +62,49 @@ export interface GameView {
   mods: ModView[];
 }
 
+export type Engine = 're-engine' | 'unreal' | 'unity-mono' | 'unity-il2cpp' | 'unknown';
+export type DetectSource = 'steam' | 'epic' | 'gog' | 'ubisoft' | 'game-bar' | 'scan' | 'manual';
+
 export interface Detected {
   name: string;
+  /** Empty when no exe was found in the folder. */
   exe: string;
+  dir: string;
+  engine: Engine;
+  sources: DetectSource[];
+  steamAppId: number | null;
+  antiCheat: string[];
   added: boolean;
+}
+
+export interface ReshadePreset {
+  name: string;
+  rel: string;
+  effects: string[];
+  missing: string[];
+  active: boolean;
+}
+
+export interface ReshadeView {
+  installed: boolean;
+  dll: string | null;
+  shader_count: number;
+  presets: ReshadePreset[];
+  by_hilt: boolean;
+  nexus_url: string | null;
+  running: boolean;
+}
+
+export interface ReshadeImport {
+  view: ReshadeView;
+  imported: { presets: string[]; shaders_added: number; shaders_kept: number };
 }
 
 export interface Art {
   wallpaper: string | null;
   logo: string | null;
+  cover: string | null;
+  header: string | null;
 }
 
 export interface ImportOutcome {
@@ -105,6 +141,10 @@ export interface CheatRow {
   verified: boolean;
   notes: string;
   readout: Readout | null;
+  control: 'toggle' | 'number' | 'slider' | 'button';
+  args: { min: number; max: number; step: number; default: number; unit: string } | null;
+  /** Toggle 0/1, number/slider value, button press count. */
+  value: number;
   on: boolean;
 }
 
@@ -129,8 +169,9 @@ export interface CheatState {
 export const api = {
   overview: () => invoke<Overview>('overview'),
   selectGame: (id: string | null) => invoke<void>('select_game', { id }),
-  detectGames: () => invoke<Detected[]>('detect_games'),
-  addGame: (exe: string) => invoke<string>('add_game', { exe }),
+  detectGames: (rescan = false) => invoke<Detected[]>('detect_games', { rescan }),
+  cancelDetect: () => invoke<void>('cancel_detect'),
+  addGame: (exe: string, name?: string) => invoke<string>('add_game', { exe, name: name ?? null }),
   removeGame: (id: string) => invoke<void>('remove_game', { id }),
   gameView: (id: string) => invoke<GameView>('game_view', { id }),
   gameArt: (id: string) => invoke<Art>('game_art', { id }),
@@ -141,6 +182,14 @@ export const api = {
   setModEnabled: (id: string, modId: string, enabled: boolean) =>
     invoke<GameView>('set_mod_enabled', { id, modId, enabled }),
   deleteMod: (id: string, modId: string) => invoke<GameView>('delete_mod', { id, modId }),
+  reshadeState: (id: string) => invoke<ReshadeView>('reshade_state', { id }),
+  reshadeImport: (id: string, path: string) => invoke<ReshadeImport>('reshade_import', { id, path }),
+  reshadeUse: (id: string, rel: string) => invoke<ReshadeView>('reshade_use', { id, rel }),
+  reshadeInstall: (id: string, setup: string) => invoke<ReshadeView>('reshade_install', { id, setup }),
+  reshadeRemove: (id: string) => invoke<ReshadeView>('reshade_remove', { id }),
+  openNexus: (url: string) => invoke<void>('open_nexus', { url }),
+  frameworkInstall: (id: string, zip?: string) => invoke<GameView>('framework_install', { id, zip: zip ?? null }),
+  frameworkRemove: (id: string) => invoke<GameView>('framework_remove', { id }),
   setRefOption: (id: string, key: string, value: boolean) =>
     invoke<GameView>('set_ref_option', { id, key, value }),
   launchGame: (id: string) => invoke<void>('launch_game', { id }),
@@ -151,4 +200,5 @@ export const api = {
   installCheats: (id: string) => invoke<CheatState>('install_cheats', { id }),
   removeCheats: (id: string) => invoke<CheatState>('remove_cheats', { id }),
   setCheat: (id: string, key: string, on: boolean) => invoke<CheatState>('set_cheat', { id, key, on }),
+  setCheatValue: (id: string, key: string, value: number) => invoke<CheatState>('set_cheat_value', { id, key, value }),
 };

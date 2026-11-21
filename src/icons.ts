@@ -33,6 +33,8 @@ import {
   Archive,
   Check,
   LoaderCircle,
+  Download,
+  Sparkles,
   type IconNode,
 } from 'lucide';
 
@@ -70,6 +72,8 @@ const icons = {
   archive: Archive,
   check: Check,
   spinner: LoaderCircle,
+  download: Download,
+  sparkles: Sparkles,
 } satisfies Record<string, IconNode>;
 
 export type IconName = keyof typeof icons;

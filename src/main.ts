@@ -2,8 +2,9 @@ import '@fontsource-variable/plus-jakarta-sans';
 import './styles.css';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
+import { listen } from '@tauri-apps/api/event';
 import { open } from '@tauri-apps/plugin-dialog';
-import { api, type Art, type CheatRow, type CheatState, type Detected, type FoundArchive, type GameView, type Group, type ModView, type Overview } from './api';
+import { api, type Art, type CheatRow, type CheatState, type Detected, type DetectSource, type Engine, type FoundArchive, type GameView, type Group, type ModView, type Overview, type ReshadeView } from './api';
 import { icon, mark, type IconName } from './icons';
 
 // ---------------- state ----------------
@@ -24,7 +25,8 @@ const S = {
   search: '',
   collapsed: new Set<string>(),
   busy: new Set<string>(),
-  tab: 'mods' as 'mods' | 'cheats',
+  tab: 'mods' as 'mods' | 'cheats' | 'looks',
+  looks: null as ReshadeView | null,
   cheats: null as CheatState | null,
   cheatsFor: null as string | null,
 };
@@ -147,12 +149,14 @@ async function loadOverview() {
 
 async function loadGame(id: string) {
   try {
-    const [view, fluffy, cheats] = await Promise.all([
+    const [view, fluffy, cheats, looks] = await Promise.all([
       api.gameView(id),
       api.fluffyArchives(id),
       api.cheatState(id).catch(() => null),
+      api.reshadeState(id).catch(() => null),
     ]);
     S.view = view;
+    S.looks = looks;
     S.fluffy = fluffy;
     if (S.cheatsFor !== id) {
       // First time on this game: open the Cheats tab if this game has cheats.
@@ -160,7 +164,7 @@ async function loadGame(id: string) {
       S.cheatsFor = id;
     }
     S.cheats = cheats;
-    if (!S.art[id]) S.art[id] = await api.gameArt(id).catch(() => ({ wallpaper: null, logo: null }));
+    if (!S.art[id]) S.art[id] = await api.gameArt(id).catch(() => ({ wallpaper: null, logo: null, cover: null, header: null }));
   } catch (e) {
     toast(errText(e), 'error');
     S.view = null;
@@ -196,8 +200,10 @@ function updateArrows() {
 }
 
 function coverTile(id: string, name: string, size: 'sm' | 'lg') {
-  const logo = S.art[id]?.logo;
-  if (logo) return `<div class="cover ${size}"><img src="${logo}" alt="" /></div>`;
+  // Box art first (Steam's portrait cover), else a square logo from the game folder.
+  const art = S.art[id];
+  if (art?.cover) return `<div class="cover ${size} art"><img src="${art.cover}" alt="" /></div>`;
+  if (art?.logo && !art.cover) return `<div class="cover ${size}"><img src="${art.logo}" alt="" /></div>`;
   const initials = name.replace(/[^A-Za-z0-9 ]/g, '').split(' ').filter(Boolean).slice(0, 2).map((w) => w[0]).join('');
   return `<div class="cover ${size} mono"><span>${h(initials.toUpperCase())}</span></div>`;
 }
@@ -216,6 +222,7 @@ function renderSidebar() {
         </div>
         ${S.cheats?.supported ? `<button class="side-item ${S.tab === 'cheats' ? 'active' : ''}" data-action="tab" data-tab="cheats">${icon('zap', 19)}<span>Cheats</span>${cheatsOnCount() ? `<span class="count on">${cheatsOnCount()} on</span>` : ''}</button>` : ''}
         <button class="side-item ${S.tab === 'mods' ? 'active' : ''}" data-action="tab" data-tab="mods">${icon('sliders', 19)}<span>Mods</span><span class="count">${S.view?.mods.length ?? g.mods}</span></button>
+        <button class="side-item ${S.tab === 'looks' ? 'active' : ''}" data-action="tab" data-tab="looks">${icon('sparkles', 19)}<span>Looks</span>${S.looks?.presets.length ? `<span class="count">${S.looks.presets.length}</span>` : ''}</button>
         <button class="side-item" data-action="open-game-folder">${icon('folderOpen', 19)}<span>Game folder</span>${icon('external', 14, 'trail')}</button>
       </div>`
         : ''
@@ -239,6 +246,57 @@ function renderSidebar() {
           : `<div class="side-empty">No games yet.</div>`
       }
     </div>`;
+}
+
+const ENGINE_LABEL: Record<Engine, string> = {
+  're-engine': 'RE Engine',
+  unreal: 'Unreal',
+  'unity-mono': 'Unity',
+  'unity-il2cpp': 'Unity (IL2CPP)',
+  unknown: '',
+};
+const SOURCE_LABEL: Record<DetectSource, string> = {
+  steam: 'Steam',
+  epic: 'Epic',
+  gog: 'GOG',
+  ubisoft: 'Ubisoft',
+  'game-bar': 'Played',
+  scan: 'Found on disk',
+  manual: 'Added',
+};
+
+let scanProgress: { dirs: number; found: number } | null = null;
+
+function progressText() {
+  if (!scanProgress) return 'Checking stores…';
+  const n = scanProgress.found;
+  return `${scanProgress.dirs.toLocaleString()} folders · ${n} game${n === 1 ? '' : 's'}`;
+}
+
+// The scan reports every ~2,000 folders. Update the one line instead of re-rendering the page.
+void listen<{ dirs: number; found: number }>('detect-progress', (e) => {
+  scanProgress = e.payload;
+  const el = document.getElementById('detect-progress');
+  if (el) el.textContent = progressText();
+});
+
+function detectRow(d: Detected) {
+  const meta = [ENGINE_LABEL[d.engine], ...d.sources.map((s) => SOURCE_LABEL[s])].filter(Boolean).join(' · ');
+  const blocked = d.antiCheat.length > 0;
+  const action = d.added
+    ? `<span class="tag ok">${icon('check', 14)}Added</span>`
+    : d.exe
+      ? `<button class="pill primary sm" data-action="add-detected" data-exe="${h(d.exe)}" data-name="${h(d.name)}">Add</button>`
+      : `<span class="tag" title="No exe found in this folder. Use Pick game exe.">No exe</span>`;
+  return `<div class="detect-row">
+    ${icon('gamepad', 20)}
+    <div class="grow">
+      <div class="t">${h(d.name)}${blocked ? ` <span class="tag warn" title="Online anti-cheat found. Hilt won't use cheats in this game.">${h(d.antiCheat.join(', '))}</span>` : ''}</div>
+      <div class="s">${h(meta)}</div>
+      <div class="s mono">${h(d.exe || d.dir)}</div>
+    </div>
+    ${action}
+  </div>`;
 }
 
 // ---------------- render: library page ----------------
@@ -272,23 +330,20 @@ function renderLibrary() {
     }
     <div class="panel detect">
       <div class="panel-head">
-        <div><h3>Find games on this PC</h3><p class="sub">Looks on your Desktop, Downloads, Games folders and Steam libraries.</p></div>
-        <button class="pill ghost" data-action="detect" ${S.detecting ? 'disabled' : ''}>${icon(S.detecting ? 'spinner' : 'refresh', 16, S.detecting ? 'spin' : '')}${S.detecting ? 'Scanning…' : 'Scan'}</button>
+        <div><h3>Games on this PC</h3><p class="sub">From Steam, Epic, GOG, Ubisoft, Windows' own game list and a scan of every drive.</p></div>
+        ${
+          S.detecting
+            ? `<div class="detect-actions"><div class="detect-busy" role="status" aria-live="polite">${icon('spinner', 16, 'spin')}<span id="detect-progress">${progressText()}</span></div>
+               <button class="pill ghost" data-action="detect-cancel">Cancel</button></div>`
+            : `<button class="pill ghost" data-action="detect">${icon('refresh', 16)}Scan all drives</button>`
+        }
       </div>
       ${
         det === null
           ? ''
           : det.length === 0
-            ? `<div class="empty-line">No supported games found. Use <b>Pick game exe</b> to add one by hand.</div>`
-            : det
-                .map(
-                  (d) => `<div class="detect-row">
-                  ${icon('gamepad', 20)}
-                  <div class="grow"><div class="t">${h(d.name)}</div><div class="s mono">${h(d.exe)}</div></div>
-                  ${d.added ? `<span class="tag ok">${icon('check', 14)}Added</span>` : `<button class="pill primary sm" data-action="add-detected" data-exe="${h(d.exe)}">Add</button>`}
-                </div>`,
-                )
-                .join('')
+            ? `<div class="empty-line">No games found. Use <b>Pick game exe</b> to add one by hand.</div>`
+            : det.map(detectRow).join('')
       }
       <div class="detect-foot"><button class="pill ghost sm" data-action="pick-exe">${icon('folderOpen', 16)}Pick game exe…</button></div>
     </div>
@@ -386,10 +441,16 @@ function renderGame() {
         <button class="icon-btn round" data-action="refresh" title="Refresh">${icon('refresh', 18)}</button>
       </div>
     </div>
-    ${v.running && S.tab !== 'cheats' ? `<div class="banner warn">${icon('warn', 20)}<div class="grow"><b>The game is running.</b><div class="s">Mods can be turned on or off after you close it.</div></div></div>` : ''}
+    ${v.running && S.tab === 'mods' ? `<div class="banner warn">${icon('warn', 20)}<div class="grow"><b>The game is running.</b><div class="s">Mods can be turned on or off after you close it.</div></div></div>` : ''}
     <div class="content">
-      <div class="col-main">${S.tab === 'cheats' && S.cheats?.supported ? `<div id="cheat-panel">${renderCheats(S.cheats)}</div>` : fluffyBanner + sections + empty}</div>
-      <div class="col-side">${statusCard(v)}${S.tab === 'cheats' && S.cheats?.supported ? cheatInfoCard(S.cheats) : detailCard(sel)}</div>
+      <div class="col-main">${
+        S.tab === 'looks'
+          ? renderLooks(S.looks)
+          : S.tab === 'cheats' && S.cheats?.supported
+            ? `<div id="cheat-panel">${renderCheats(S.cheats)}</div>`
+            : fluffyBanner + sections + empty
+      }</div>
+      <div class="col-side">${S.tab === 'looks' ? looksCard(S.looks) : ''}${statusCard(v)}${S.tab === 'cheats' && S.cheats?.supported ? cheatInfoCard(S.cheats) : S.tab === 'mods' ? detailCard(sel) : ''}</div>
     </div>
   </section>`;
 }
@@ -397,6 +458,38 @@ function renderGame() {
 function statusRow(label: string, value: string, good: boolean | null) {
   const ic = good === null ? '' : icon(good ? 'ok' : 'no', 16, good ? 'good' : 'bad');
   return `<div class="st-row"><span class="st-label">${label}</span><span class="st-val">${ic}${value}</span></div>`;
+}
+
+/** `nightly-01394-ec6c81f…` → `nightly 1394`. */
+function shortRelease(tag: string) {
+  const m = /^nightly-0*(\d+)/.exec(tag);
+  return m ? `nightly ${m[1]}` : tag === 'local' ? 'from your zip' : tag;
+}
+
+function refStatus(f: GameView['frameworks']) {
+  if (!f.reframework) return 'Not found';
+  if (f.hilt_reframework !== null) return `Installed by Hilt${f.hilt_reframework ? ` · ${h(shortRelease(f.hilt_reframework))}` : ''}`;
+  return `Installed${f.reframework_revision ? ` · ${h(f.reframework_revision)}` : ''}`;
+}
+
+function refActions(v: GameView) {
+  const f = v.frameworks;
+  const busy = S.busy.has('framework');
+  const off = busy || v.running;
+  if (!f.re_engine) return '';
+  if (!f.reframework) {
+    return `<div class="st-actions">
+      <button class="pill primary sm" data-action="fw-install" ${off ? 'disabled' : ''}>${icon(busy ? 'spinner' : 'download', 15, busy ? 'spin' : '')}${busy ? 'Installing…' : 'Install REFramework'}</button>
+      <button class="pill ghost sm" data-action="fw-install-zip" ${off ? 'disabled' : ''}>Use a zip…</button>
+    </div>`;
+  }
+  if (f.hilt_reframework !== null) {
+    return `<div class="st-actions">
+      <button class="pill ghost sm" data-action="fw-install" ${off ? 'disabled' : ''}>${icon(busy ? 'spinner' : 'refresh', 15, busy ? 'spin' : '')}Update</button>
+      <button class="pill ghost sm" data-action="fw-remove" ${off ? 'disabled' : ''}>Remove</button>
+    </div>`;
+  }
+  return '';
 }
 
 function statusCard(v: GameView) {
@@ -408,7 +501,8 @@ function statusCard(v: GameView) {
     <div class="card-head">${icon('layers', 18)}<span>Game status</span></div>
     <div class="card-group">
       <div class="group-label">FRAMEWORKS</div>
-      ${statusRow('REFramework', f.reframework ? `Installed${f.reframework_revision ? ` · ${h(f.reframework_revision)}` : ''}` : 'Not found', f.reframework)}
+      ${statusRow('REFramework', refStatus(f), f.reframework)}
+      ${refActions(v)}
       ${statusRow('ReShade', f.reshade ? 'Installed' : 'Not found', f.reshade ? true : null)}
       ${f.fluffy_version !== null ? statusRow('Fluffy Mod Manager', `${h(f.fluffy_version || 'Found')} · not used by Hilt`, null) : ''}
       ${f.vortex_files ? statusRow('Vortex', `${f.vortex_files} files managed`, null) : ''}
@@ -503,7 +597,7 @@ function cheatReadout(cs: CheatState, c: CheatRow): string {
 
 function cheatBanner(cs: CheatState): string {
   if (!cs.framework_ok) {
-    return `<div class="banner warn">${icon('warn', 20)}<div class="grow"><b>${h(cs.framework)} isn't installed in this game folder.</b><div class="s">Hilt's cheats for this game run inside ${h(cs.framework)}. Install it as a mod first.</div></div></div>`;
+    return `<div class="banner warn">${icon('warn', 20)}<div class="grow"><b>${h(cs.framework)} isn't installed in this game folder.</b><div class="s">Hilt's cheats for this game run inside ${h(cs.framework)}. Use <b>Install ${h(cs.framework)}</b> under Game status.</div></div></div>`;
   }
   if (!cs.installed) {
     return `<div class="banner">${icon('zap', 20)}<div class="grow"><b>Install Hilt's cheat engine into the game</b><div class="s">Adds one script, ${h(cs.script_path)}. You can remove it any time.</div></div><button class="pill primary sm" data-action="install-cheats">Install</button></div>`;
@@ -530,9 +624,194 @@ function cheatRow(cs: CheatState, c: CheatRow): string {
     ${c.verified ? '' : `<span class="chip untested" title="Not checked in game yet">untested</span>`}
     <span class="grow"></span>
     ${readout ? `<span class="readout">${h(readout)}</span>` : ''}
-    ${seg(c.on, `data-cheat="${h(c.id)}"`, S.busy.has('cheat:' + c.id), !cs.installed)}
-    <span class="chip key">${h(c.key)}</span>
+    ${cheatControl(cs, c)}
+    ${keyChips(c)}
   </div>`;
+}
+
+/** `2.5`, `-15`, `0.1`: no float noise, no trailing zeros. */
+function num(v: number) {
+  return String(Math.round(v * 1000) / 1000);
+}
+
+function keyChips(c: CheatRow) {
+  if (!c.key) return '';
+  if (c.control === 'number' || c.control === 'slider') {
+    return `<span class="chip key" title="Step up">${icon('plus', 12)}${h(c.key)}</span><span class="chip key" title="Shift + ${h(c.key)}: step down">${icon('minus', 12)}⇧${h(c.key)}</span>`;
+  }
+  return `<span class="chip key">${h(c.key)}</span>`;
+}
+
+function cheatControl(cs: CheatState, c: CheatRow) {
+  const busy = S.busy.has('cheat:' + c.id);
+  const off = !cs.installed || busy;
+  const a = c.args;
+  switch (c.control) {
+    case 'toggle':
+      return seg(c.on, `data-cheat="${h(c.id)}"`, busy, !cs.installed);
+    case 'button':
+      return `<button class="pill ghost sm cheat-apply" data-action="cheat-apply" data-id="${h(c.id)}" ${off ? 'disabled' : ''}>Apply</button>`;
+    case 'number':
+      return `<div class="stepper ${off ? 'disabled' : ''}" data-cheatval="${h(c.id)}">
+        <button data-step="-1" aria-label="Less" ${off || !a || c.value <= a.min ? 'disabled' : ''}>${icon('minus', 15)}</button>
+        <input type="number" inputmode="decimal" value="${num(c.value)}" ${a ? `min="${a.min}" max="${a.max}" step="${a.step}"` : ''} aria-label="${h(c.label)}" ${off ? 'disabled' : ''}/>
+        <span class="unit">${h(a?.unit ?? '')}</span>
+        <button data-step="1" aria-label="More" ${off || !a || c.value >= a.max ? 'disabled' : ''}>${icon('plus', 15)}</button>
+      </div>`;
+    case 'slider':
+      return `<div class="slider ${off ? 'disabled' : ''}" data-cheatval="${h(c.id)}">
+        <input type="range" ${a ? `min="${a.min}" max="${a.max}" step="${a.step}"` : ''} value="${c.value}" aria-label="${h(c.label)}" ${off ? 'disabled' : ''}/>
+        <span class="slider-val">${num(c.value)}${h(a?.unit ?? '')}</span>
+      </div>`;
+  }
+}
+
+async function setCheatValue(key: string, value: number) {
+  const v = S.view;
+  if (!v || !S.cheats || S.busy.has('cheat:' + key)) return;
+  S.busy.add('cheat:' + key);
+  try {
+    S.cheats = await api.setCheatValue(v.id, key, value);
+  } catch (e) {
+    toast(errText(e), 'error');
+  } finally {
+    S.busy.delete('cheat:' + key);
+    updateCheatPanel();
+  }
+}
+
+// Number boxes and sliders send their value when you let go / leave the box (or press Enter).
+document.addEventListener('change', (e) => {
+  const input = e.target as HTMLInputElement;
+  const box = input.closest<HTMLElement>('[data-cheatval]');
+  if (!box || input.tagName !== 'INPUT') return;
+  const v = Number(input.value);
+  if (Number.isFinite(v)) void setCheatValue(box.dataset.cheatval!, v);
+});
+// While dragging, only the label moves.
+document.addEventListener('input', (e) => {
+  const input = e.target as HTMLInputElement;
+  const box = input.closest<HTMLElement>('.slider[data-cheatval]');
+  if (!box) return;
+  const c = S.cheats?.cheats.find((x) => x.id === box.dataset.cheatval);
+  const label = box.querySelector('.slider-val');
+  if (label) label.textContent = `${num(Number(input.value))}${c?.args?.unit ?? ''}`;
+});
+
+// ---------------- render: looks (ReShade) ----------------
+
+function renderLooks(r: ReshadeView | null): string {
+  if (!r) return `<div class="loading">${icon('spinner', 24, 'spin')}</div>`;
+  const busy = S.busy.has('looks');
+  const notInstalled = !r.installed
+    ? `<div class="banner">${icon('sparkles', 20)}<div class="grow"><b>ReShade isn't installed in this game.</b>
+        <div class="s">Pick the ReShade_Setup.exe you downloaded from reshade.me. Hilt copies ReShade in as dxgi.dll and can take it out again.</div></div>
+        <button class="pill primary sm" data-action="rs-install" ${busy || r.running ? 'disabled' : ''}>${icon(busy ? 'spinner' : 'download', 15, busy ? 'spin' : '')}Install ReShade…</button></div>`
+    : '';
+  const actions = `<div class="looks-actions">
+      <button class="pill primary sm" data-action="rs-import" ${busy ? 'disabled' : ''}>${icon('plus', 15)}Add preset…</button>
+      ${r.nexus_url ? `<button class="pill ghost sm" data-action="rs-nexus">${icon('external', 15)}Find presets on Nexus</button>` : ''}
+    </div>`;
+  const rows = r.presets
+    .map((p) => {
+      const miss = p.missing.length
+        ? `<span class="chip untested" title="Missing shader files: ${h(p.missing.join(', '))}. Add a preset pack that includes them, or the shader pack it names.">needs ${p.missing.length} shader${p.missing.length === 1 ? '' : 's'}</span>`
+        : '';
+      return `<div class="row ${p.active ? 'is-on' : ''}">
+        <span class="row-bolt">${icon('sparkles', 16)}</span>
+        <span class="row-name" title="${h(p.rel)}">${h(p.name)}</span>
+        <span class="row-info" title="${h(p.effects.join(', ') || 'No effects')}">${icon('info', 15)}</span>
+        ${miss}
+        <span class="grow"></span>
+        <span class="readout">${p.effects.length} effect${p.effects.length === 1 ? '' : 's'}</span>
+        ${p.active ? `<span class="tag ok">${icon('check', 14)}In use</span>` : `<button class="pill ghost sm" data-action="rs-use" data-rel="${h(p.rel)}" ${busy ? 'disabled' : ''}>Use</button>`}
+      </div>`;
+    })
+    .join('');
+  const list = r.presets.length
+    ? `<div class="section"><div class="section-head static">${icon('sparkles', 17)}<span class="t">Presets</span><span class="hint">ReShade loads the one in use</span><span class="grow"></span><span class="n">${r.presets.length}</span></div><div class="rows">${rows}</div></div>`
+    : `<button class="dropzone" data-action="rs-import">${icon('upload', 28)}<div class="t">Add a ReShade preset</div><div class="s">Drop a preset .ini, or a .zip/.7z from Nexus with its shaders, anywhere in this window.</div></button>`;
+  return `${notInstalled}${actions}${list}`;
+}
+
+function looksCard(r: ReshadeView | null): string {
+  if (!r) return '';
+  return `<div class="card">
+    <div class="card-head">${icon('sparkles', 18)}<span>ReShade</span></div>
+    <div class="card-group">
+      ${statusRow('ReShade', r.installed ? `Installed${r.dll ? ` · ${h(r.dll)}` : ''}${r.by_hilt ? ' · by Hilt' : ''}` : 'Not found', r.installed)}
+      ${statusRow('Shaders', `${r.shader_count} effect files`, null)}
+      ${r.installed ? statusRow('In game', 'Home opens ReShade', null) : ''}
+    </div>
+    <p class="desc small">Switching presets takes effect the next time the game starts, or straight away if you press ReShade's reload key. Shaders that come with a preset are only added, never written over.</p>
+    ${r.by_hilt ? `<button class="pill ghost sm danger" data-action="rs-remove" ${r.running ? 'disabled' : ''}>${icon('trash', 15)}Remove ReShade</button>` : ''}
+  </div>`;
+}
+
+async function importLooks(paths: string[]) {
+  const v = S.view;
+  if (!v) return;
+  S.busy.add('looks');
+  render();
+  try {
+    for (const p of paths) {
+      const r = await api.reshadeImport(v.id, p);
+      S.looks = r.view;
+      const n = r.imported.presets.length;
+      const sh = r.imported.shaders_added ? `, ${r.imported.shaders_added} shader file${r.imported.shaders_added === 1 ? '' : 's'} added` : '';
+      toast(`Added ${n} preset${n === 1 ? '' : 's'}${sh}.`);
+    }
+  } catch (e) {
+    toast(errText(e), 'error');
+  } finally {
+    S.busy.delete('looks');
+    render();
+  }
+}
+
+async function useLook(rel: string) {
+  const v = S.view;
+  if (!v || S.busy.has('looks')) return;
+  S.busy.add('looks');
+  render();
+  try {
+    S.looks = await api.reshadeUse(v.id, rel);
+    const p = S.looks.presets.find((x) => x.active);
+    toast(p?.missing.length ? `${p.name} is in use, but ${p.missing.length} of its shaders are missing.` : `${p?.name ?? 'Preset'} is in use.`, p?.missing.length ? 'warn' : undefined);
+  } catch (e) {
+    toast(errText(e), 'error');
+  } finally {
+    S.busy.delete('looks');
+    render();
+  }
+}
+
+async function looksAction(kind: string | undefined) {
+  const v = S.view;
+  if (!v || S.busy.has('looks')) return;
+  if (kind === 'rs-import') {
+    const res = await open({ multiple: true, title: 'Choose ReShade presets', filters: [{ name: 'ReShade preset', extensions: ['ini', 'zip', '7z'] }] });
+    if (!res) return;
+    return importLooks(Array.isArray(res) ? res : [res]);
+  }
+  let setup: string | null = null;
+  if (kind === 'rs-install') {
+    const res = await open({ multiple: false, title: 'Choose ReShade_Setup.exe', filters: [{ name: 'ReShade setup', extensions: ['exe', 'dll'] }] });
+    if (typeof res !== 'string') return;
+    setup = res;
+  }
+  S.busy.add('looks');
+  render();
+  try {
+    S.looks = kind === 'rs-remove' ? await api.reshadeRemove(v.id) : await api.reshadeInstall(v.id, setup!);
+    S.view = await api.gameView(v.id);
+    toast(kind === 'rs-remove' ? 'ReShade removed. Your presets and shaders are still in the game folder.' : 'ReShade installed. Press Home in game to open it.');
+  } catch (e) {
+    toast(errText(e), 'error');
+  } finally {
+    S.busy.delete('looks');
+    render();
+  }
 }
 
 function renderCheats(cs: CheatState): string {
@@ -553,7 +832,7 @@ function renderCheats(cs: CheatState): string {
 }
 
 function hotkeyRange(cs: CheatState): string {
-  const keys = cs.cheats.map((c) => c.key);
+  const keys = cs.cheats.map((c) => c.key).filter(Boolean);
   return keys.length > 1 ? `${keys[0]} to ${keys[keys.length - 1]}` : (keys[0] ?? '');
 }
 
@@ -561,7 +840,7 @@ function cheatInfoCard(cs: CheatState): string {
   return `<div class="card">
     <div class="card-head">${icon('zap', 18)}<span>Cheat engine</span></div>
     <div class="card-group">
-      <div class="st-row toggle"><span class="st-label">Hotkeys<span class="help">${h(hotkeyRange(cs))} toggle cheats in game</span></span>
+      <div class="st-row toggle"><span class="st-label">Hotkeys<span class="help">${h(hotkeyRange(cs))} work in game</span></span>
         ${seg(cs.hotkeys, 'data-cheat="hotkeys"', S.busy.has('cheat:hotkeys'), !cs.installed)}</div>
       ${cs.menu_hint ? `<div class="st-row"><span class="st-label">In-game menu</span><span class="st-val">${h(cs.menu_hint)}</span></div>` : ''}
       <div class="st-row"><span class="st-label">Checked in game</span><span class="st-val">${cs.cheats.filter((c) => c.verified).length} of ${cs.cheats.length}</span></div>
@@ -677,6 +956,37 @@ async function toggleMod(modId: string, on: boolean) {
   }
 }
 
+async function frameworkAction(kind: 'install' | 'zip' | 'remove') {
+  const v = S.view;
+  if (!v || S.busy.has('framework')) return;
+  let zip: string | undefined;
+  if (kind === 'zip') {
+    const res = await open({ multiple: false, title: 'Choose a REFramework zip', filters: [{ name: 'REFramework', extensions: ['zip'] }] });
+    if (typeof res !== 'string') return;
+    zip = res;
+  }
+  if (kind === 'remove') {
+    const r = await modal(
+      'Remove REFramework?',
+      `<p>Hilt takes out the <b>dinput8.dll</b> it installed and puts back whatever was there before. REFramework's own <b>reframework</b> folder (settings and logs) stays, so a reinstall picks up where you left off. Mods and cheats that need REFramework stop working until it's back.</p>`,
+      [{ label: 'Cancel', value: 'cancel' }, { label: 'Remove', value: 'ok', style: 'primary' }],
+    );
+    if (!r || r.value !== 'ok') return;
+  }
+  S.busy.add('framework');
+  render();
+  try {
+    S.view = kind === 'remove' ? await api.frameworkRemove(v.id) : await api.frameworkInstall(v.id, zip);
+    toast(kind === 'remove' ? 'REFramework removed.' : 'REFramework installed. Start the game once and it sets itself up.');
+    S.cheats = await api.cheatState(v.id).catch(() => S.cheats);
+  } catch (e) {
+    toast(errText(e), 'error');
+  } finally {
+    S.busy.delete('framework');
+    render();
+  }
+}
+
 async function toggleRef(key: string, on: boolean) {
   const v = S.view;
   if (!v || S.busy.has(key)) return;
@@ -714,6 +1024,9 @@ async function toggleCheat(key: string, on: boolean) {
 /** Refresh only the cheat panel and side card, so polling doesn't disturb the page. */
 function updateCheatPanel() {
   if (S.page.kind !== 'game' || S.tab !== 'cheats' || !S.cheats) return;
+  // Don't redraw under the cursor while a number is being typed or a slider dragged.
+  const active = document.activeElement;
+  if (active instanceof HTMLInputElement && active.closest('#cheat-panel')) return;
   const panel = document.getElementById('cheat-panel');
   if (panel) panel.innerHTML = renderCheats(S.cheats);
   renderSidebar();
@@ -733,9 +1046,9 @@ setInterval(async () => {
   }
 }, 1500);
 
-async function addGameFromExe(exe: string) {
+async function addGameFromExe(exe: string, name?: string) {
   try {
-    const id = await api.addGame(exe);
+    const id = await api.addGame(exe, name);
     await loadOverview();
     S.detected = S.detected?.map((d) => (d.exe === exe ? { ...d, added: true } : d)) ?? null;
     await go({ kind: 'game', id });
@@ -744,11 +1057,12 @@ async function addGameFromExe(exe: string) {
   }
 }
 
-async function detect() {
+async function detect(rescan = false) {
   S.detecting = true;
+  scanProgress = null;
   render();
   try {
-    S.detected = await api.detectGames();
+    S.detected = await api.detectGames(rescan);
   } catch (e) {
     toast(errText(e), 'error');
   } finally {
@@ -820,6 +1134,13 @@ async function deleteMod(modId: string) {
 }
 
 document.addEventListener('click', async (e) => {
+  const stepBtn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-cheatval] [data-step]');
+  if (stepBtn && !stepBtn.disabled) {
+    const box = stepBtn.closest<HTMLElement>('[data-cheatval]')!;
+    const c = S.cheats?.cheats.find((x) => x.id === box.dataset.cheatval);
+    if (c?.args) await setCheatValue(c.id, c.value + Number(stepBtn.dataset.step) * c.args.step);
+    return;
+  }
   const t = e.target as HTMLElement;
 
   const segBtn = t.closest<HTMLElement>('.seg-opt');
@@ -871,9 +1192,12 @@ document.addEventListener('click', async (e) => {
       if (S.detected === null && !S.detecting) await detect();
       return;
     case 'detect':
-      return detect();
+      return detect(true);
+    case 'detect-cancel':
+      await api.cancelDetect();
+      return;
     case 'add-detected':
-      return addGameFromExe(el.dataset.exe!);
+      return addGameFromExe(el.dataset.exe!, el.dataset.name);
     case 'pick-exe': {
       const res = await open({ multiple: false, title: "Choose the game's .exe", filters: [{ name: 'Game', extensions: ['exe'] }] });
       if (typeof res === 'string') await addGameFromExe(res);
@@ -899,6 +1223,18 @@ document.addEventListener('click', async (e) => {
     case 'refresh':
       await refresh();
       return toast('Refreshed.');
+    case 'cheat-apply': {
+      await setCheatValue(el.dataset.id!, 1);
+      const c = S.cheats?.cheats.find((x) => x.id === el.dataset.id);
+      if (c) toast(`${c.label}: done.`);
+      return;
+    }
+    case 'fw-install':
+      return frameworkAction('install');
+    case 'fw-install-zip':
+      return frameworkAction('zip');
+    case 'fw-remove':
+      return frameworkAction('remove');
     case 'open-game-folder':
       if (S.view) api.openGameFolder(S.view.id).catch((err) => toast(errText(err), 'error'));
       return;
@@ -927,8 +1263,17 @@ document.addEventListener('click', async (e) => {
     case 'delete-mod':
       return deleteMod(el.dataset.mod!);
     case 'tab':
-      S.tab = el.dataset.tab === 'cheats' ? 'cheats' : 'mods';
+      S.tab = el.dataset.tab === 'cheats' ? 'cheats' : el.dataset.tab === 'looks' ? 'looks' : 'mods';
       return render();
+    case 'rs-install':
+    case 'rs-import':
+    case 'rs-remove':
+      return looksAction(el.dataset.action);
+    case 'rs-use':
+      return useLook(el.dataset.rel!);
+    case 'rs-nexus':
+      if (S.looks?.nexus_url) api.openNexus(S.looks.nexus_url).catch((err) => toast(errText(err), 'error'));
+      return;
     case 'install-cheats':
       if (S.view) {
         try {
@@ -981,7 +1326,8 @@ getCurrentWebview()
       if (S.page.kind === 'game') overlay.classList.add('show');
     } else if (ev.payload.type === 'drop') {
       overlay.classList.remove('show');
-      if (S.page.kind === 'game') installFlow(ev.payload.paths);
+      if (S.page.kind === 'game' && S.tab === 'looks') void importLooks(ev.payload.paths);
+      else if (S.page.kind === 'game') installFlow(ev.payload.paths);
       else toast('Open a game first, then drop mods on it.', 'warn');
     } else {
       overlay.classList.remove('show');

@@ -7,3 +7,6 @@ shots/
 
 # kept out of this repo (pushed separately or secret)
 core/
+
+# Third-party research data (WeMod cheat lists, Wand notes). Never publish.
+research-local/

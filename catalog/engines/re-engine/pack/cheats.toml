@@ -1,0 +1,26 @@
+# RE Engine pack. Implementations are Hilt's own and use only engine-level REFramework calls.
+# Number and slider hotkeys: the key steps the value up, Shift + the key steps it down.
+
+[[cheat]]
+id = "game_speed"
+name = "Game Speed"
+category = "Game"
+control = "slider"
+hotkey = "F1"
+help = "How fast everything runs. 1 is normal, 0.5 is half speed, 2 is double. F1 / Shift+F1 step it in game."
+status = "untested"
+notes = "Uses via.Application's global speed. The script checks the call exists and reads the speed back."
+args = { min = 0.1, max = 5.0, step = 0.1, default = 1.0, unit = "x" }
+readout = { type = "number", key = "speed", text = "Game runs at {n}x" }
+
+[[cheat]]
+id = "fov_add"
+name = "Change FOV"
+category = "Game"
+control = "number"
+hotkey = "F2"
+help = "Degrees added to the camera's field of view. 0 is the game's own view. F2 / Shift+F2 step it in game."
+status = "untested"
+notes = "Sets the active camera's FOV each frame. Some games reset it every frame; the readout shows whether it sticks."
+args = { min = -30.0, max = 60.0, step = 5.0, default = 0.0, unit = "°" }
+readout = { type = "number", key = "fov", text = "FOV {n}" }

@@ -113,6 +113,7 @@ input { font: inherit; color: inherit; }
 .cover.sm { width: 30px; height: 30px; border-radius: 50%; }
 .cover.lg { width: 84px; height: 112px; border-radius: 12px; box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5); }
 .cover.lg img { object-fit: contain; background: #0b0b0c; padding: 6px; }
+.cover.art img, .cover.lg.art img { object-fit: cover; padding: 0; }
 .cover.mono { background: linear-gradient(145deg, #2a2d33, #17181b); color: var(--accent); font-weight: 800; letter-spacing: -0.02em; }
 .cover.sm.mono span { font-size: 11px; }
 .cover.lg.mono span { font-size: 28px; }
@@ -278,8 +279,14 @@ input { font: inherit; color: inherit; }
 .detect-row .t { color: var(--text); font-weight: 700; font-size: 15px; }
 .detect-row .s { color: var(--dim); margin-top: 2px; word-break: break-all; }
 .detect-foot { padding-top: 6px; }
+.looks-actions { display: flex; gap: 10px; margin: 0 0 14px; }
+.st-actions { display: flex; gap: 8px; flex-wrap: wrap; padding: 2px 0 8px; }
+.detect-actions { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+.detect-busy { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-variant-numeric: tabular-nums; margin-right: 6px; }
 .tag { display: inline-flex; align-items: center; gap: 5px; font-weight: 700; font-size: 13px; padding: 6px 12px; border-radius: 999px; }
 .tag.ok { color: var(--good); background: rgba(125, 220, 111, 0.1); }
+.tag.warn { color: var(--warn); background: rgba(245, 197, 66, 0.1); padding: 3px 10px; font-size: 12px; margin-left: 6px; vertical-align: 2px; }
+.tag:not(.ok):not(.warn) { color: var(--dim); background: rgba(255, 255, 255, 0.05); }
 
 /* ---------- overlays ---------- */
 .drop-overlay { position: fixed; inset: 64px 0 0 300px; display: grid; place-items: center; background: rgba(14, 15, 17, 0.72); backdrop-filter: blur(6px); opacity: 0; pointer-events: none; transition: opacity 0.15s; z-index: 30; }
@@ -325,6 +332,26 @@ input { font: inherit; color: inherit; }
 /* ---------- cheats ---------- */
 .side-item .count.on { color: var(--accent); }
 .section-head.static { cursor: default; }
+.stepper { display: inline-flex; align-items: center; gap: 2px; padding: 3px; border-radius: 999px; background: rgba(255, 255, 255, 0.06); }
+.stepper button { width: 30px; height: 30px; border-radius: 999px; display: grid; place-items: center; color: var(--muted); }
+.stepper button:hover:not(:disabled) { color: var(--text); background: rgba(255, 255, 255, 0.08); }
+.stepper button:disabled { opacity: 0.35; }
+.stepper input { width: 52px; background: transparent; border: 0; color: var(--text); font: inherit; font-weight: 700; font-size: 14px; text-align: right; font-variant-numeric: tabular-nums; -moz-appearance: textfield; }
+.stepper input::-webkit-outer-spin-button, .stepper input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.stepper input:focus { outline: none; }
+.stepper:focus-within { box-shadow: 0 0 0 2px rgba(200, 240, 49, 0.45); }
+.stepper .unit { min-width: 14px; color: var(--muted); font-weight: 700; font-size: 13px; }
+.stepper.disabled { opacity: 0.5; }
+.slider { display: inline-flex; align-items: center; gap: 10px; }
+.slider input[type='range'] { width: 150px; accent-color: var(--accent); cursor: pointer; }
+.slider input[type='range']:focus-visible { outline: 2px solid rgba(200, 240, 49, 0.6); outline-offset: 4px; border-radius: 4px; }
+.slider-val { min-width: 44px; text-align: right; font-weight: 700; font-size: 14px; color: var(--text); font-variant-numeric: tabular-nums; }
+.slider.disabled { opacity: 0.5; }
+.cheat-apply { min-width: 82px; justify-content: center; }
+.chip.key { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+/* Value rows keep their name readable; the control gives way first. */
+.row-name { flex-shrink: 0; max-width: 260px; }
+.slider input[type='range'] { width: 120px; }
 .readout { font-size: 13px; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; margin-right: 6px; }
 .row.is-on .readout { color: var(--accent); }
 .chip.key { min-width: 46px; font-variant-numeric: tabular-nums; }

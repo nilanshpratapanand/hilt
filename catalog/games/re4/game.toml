@@ -1,0 +1,9 @@
+id = "re4"
+name = "Resident Evil 4"
+engine = "re-engine"
+exe = ["re4.exe"]
+steam_app_id = 2050650
+nexus_domain = "residentevil42023"
+anti_cheat = "none"
+script = "cheats.lua"
+install_as = "hilt_cheats.lua"

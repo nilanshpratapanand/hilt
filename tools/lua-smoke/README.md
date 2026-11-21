@@ -12,3 +12,12 @@ python -c "import lupa;L=lupa.LuaRuntime();L.globals().SCRIPT='../../catalog/gam
 ```
 
 Prints `ALL OK` on success.
+
+RE Engine pack (`run_pack.lua`), run twice: with the engine's speed call, and without it
+(the script must report "no GlobalSpeed" instead of failing):
+
+```
+python -c "import lupa
+for has in (True, False):
+    L=lupa.LuaRuntime(); g=L.globals(); g.SCRIPT='../../catalog/engines/re-engine/pack/cheats.lua'; g.HAS_SPEED=has; L.execute('dofile(\"run_pack.lua\")')"
+```
