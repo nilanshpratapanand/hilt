@@ -13,7 +13,7 @@ using UnityEngine;
 
 namespace Hilt
 {
-    [BepInPlugin("hilt.cheats.hollowknight", "Hilt cheats", "1.0.1")]
+    [BepInPlugin("hilt.cheats.hollowknight", "Hilt cheats", "1.0.2")]
     public class HollowKnightCheats : BaseUnityPlugin
     {
         internal static HollowKnightCheats I;
@@ -58,6 +58,11 @@ namespace Hilt
             var h = new Harmony("hilt.cheats.hollowknight");
             Patch(h, typeof(HeroController), "TakeDamage", nameof(Patches.HeroTakeDamage), "hero_damage");
             Patch(h, typeof(HealthManager), "TakeDamage", nameof(Patches.EnemyTakeDamage), "enemy_damage");
+            // The game only lets you dash / double jump once you own Mothwing Cloak / Monarch Wings
+            // (CanDash reads PlayerData.canDash, CanDoubleJump reads hasDoubleJump). While the cheat
+            // is on, the flag is set for the length of that one check and put straight back.
+            Patch(h, typeof(HeroController), "CanDash", nameof(Patches.CanDashPre), "dash_check", nameof(Patches.CanDashPost));
+            Patch(h, typeof(HeroController), "CanDoubleJump", nameof(Patches.CanJumpPre), "double_jump_check", nameof(Patches.CanJumpPost));
             // Fields used by name: report any a game update renamed, instead of failing silently.
             foreach (var f in new[] { "airDashed", "dashCooldownTimer", "shadowDashTimer", "doubleJumped", "RUN_SPEED" })
                 hooks["field " + f] = AccessTools.Field(typeof(HeroController), f) != null ? "ok" : "missing (game updated?)";
@@ -66,13 +71,14 @@ namespace Hilt
             Logger.LogInfo("Hilt cheats ready");
         }
 
-        void Patch(Harmony h, Type t, string method, string prefix, string hook)
+        void Patch(Harmony h, Type t, string method, string prefix, string hook, string postfix = null)
         {
             try
             {
                 var m = AccessTools.Method(t, method);
                 if (m == null) { hooks[hook] = "method not found"; return; }
-                h.Patch(m, prefix: new HarmonyMethod(typeof(Patches), prefix));
+                h.Patch(m, prefix: new HarmonyMethod(typeof(Patches), prefix),
+                    postfix: postfix == null ? null : new HarmonyMethod(typeof(Patches), postfix));
                 hooks[hook] = "ok";
             }
             catch (Exception e) { hooks[hook] = e.GetType().Name + ": " + e.Message; }
@@ -254,6 +260,44 @@ namespace Hilt
             var c = HollowKnightCheats.I;
             if (c != null && c.On("god_mode")) { c.Count("hits_blocked"); return false; }
             return true;
+        }
+
+        // The PlayerData the hero itself checks (HeroController.playerData).
+        static readonly AccessTools.FieldRef<HeroController, PlayerData> HeroData =
+            AccessTools.FieldRefAccess<HeroController, PlayerData>("playerData");
+
+        // __state carries the real flag from prefix to postfix; the postfix always puts it back,
+        // so the save never sees the borrowed ability.
+        public static void CanDashPre(HeroController __instance, out bool __state)
+        {
+            var pd = HeroData(__instance);
+            __state = pd != null && pd.canDash;
+            var c = HollowKnightCheats.I;
+            if (pd != null && !__state && c != null && c.On("inf_dashes")) pd.canDash = true;
+        }
+
+        public static void CanDashPost(HeroController __instance, bool __state, bool __result)
+        {
+            var pd = HeroData(__instance);
+            if (pd == null) return;
+            if (!__state && pd.canDash && __result) HollowKnightCheats.I?.Count("dashes_given");
+            pd.canDash = __state;
+        }
+
+        public static void CanJumpPre(HeroController __instance, out bool __state)
+        {
+            var pd = HeroData(__instance);
+            __state = pd != null && pd.hasDoubleJump;
+            var c = HollowKnightCheats.I;
+            if (pd != null && !__state && c != null && c.On("inf_jumps")) pd.hasDoubleJump = true;
+        }
+
+        public static void CanJumpPost(HeroController __instance, bool __state, bool __result)
+        {
+            var pd = HeroData(__instance);
+            if (pd == null) return;
+            if (!__state && pd.hasDoubleJump && __result) HollowKnightCheats.I?.Count("double_jumps_given");
+            pd.hasDoubleJump = __state;
         }
 
         public static void EnemyTakeDamage(ref HitInstance hitInstance)

@@ -41,9 +41,10 @@ name = "Unlimited Dashes"
 category = "Player"
 control = "toggle"
 hotkey = "F5"
-help = "Dash again at once, also in the air. Works once you have Mothwing Cloak."
+help = "Dash again at once, also in the air. Works before you find Mothwing Cloak too; your save isn't changed."
 status = "untested"
-notes = "Clears airDashed, dashCooldownTimer and shadowDashTimer every frame."
+notes = "Clears airDashed, dashCooldownTimer and shadowDashTimer every frame, and lets HeroController.CanDash pass its Mothwing Cloak check (PlayerData.canDash is set only during that check)."
+readout = { type = "counter", key = "dashes_given", text = "{n} dashes without the cloak" }
 
 [[cheat]]
 id = "inf_jumps"
@@ -51,9 +52,10 @@ name = "Unlimited Double Jumps"
 category = "Player"
 control = "toggle"
 hotkey = "F6"
-help = "Double jump as often as you like. Works once you have Monarch Wings."
+help = "Jump again in mid-air as often as you like. Works before you find Monarch Wings too; your save isn't changed."
 status = "untested"
-notes = "Clears doubleJumped every frame."
+notes = "Clears doubleJumped every frame, and lets HeroController.CanDoubleJump pass its Monarch Wings check (PlayerData.hasDoubleJump is set only during that check)."
+readout = { type = "counter", key = "double_jumps_given", text = "{n} jumps without wings" }
 
 [[cheat]]
 id = "run_speed"
