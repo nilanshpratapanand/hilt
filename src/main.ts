@@ -1,5 +1,6 @@
 import '@fontsource-variable/plus-jakarta-sans';
 import './styles.css';
+import { assistQuery, mountAssist } from './assist-library';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { listen } from '@tauri-apps/api/event';
@@ -9,7 +10,7 @@ import { icon, mark, type IconName } from './icons';
 
 // ---------------- state ----------------
 
-type Page = { kind: 'library' } | { kind: 'game'; id: string };
+type Page = { kind: 'library' } | { kind: 'assist' } | { kind: 'game'; id: string };
 
 const S = {
   overview: { games: [], selected: null } as Overview,
@@ -124,7 +125,7 @@ function modal(title: string, body: string, actions: ModalAction[]): Promise<{ v
 // ---------------- navigation ----------------
 
 function samePage(a: Page, b: Page) {
-  return a.kind === b.kind && (a.kind === 'library' || (b.kind === 'game' && a.id === b.id));
+  return a.kind === b.kind && (a.kind !== 'game' || (b.kind === 'game' && a.id === b.id));
 }
 
 async function go(p: Page, push = true) {
@@ -229,6 +230,7 @@ function renderSidebar() {
     }
     <nav class="side-nav">
       <button class="side-link ${S.page.kind === 'library' ? 'active' : ''}" data-action="home">${icon('library', 21)}<span>Library</span></button>
+      <button class="side-link ${S.page.kind === 'assist' ? 'active' : ''}" data-action="assist-library">${icon('zap', 21)}<span>Cheat library</span></button>
       <button class="side-link" data-action="add-game">${icon('plus', 21)}<span>Add game</span></button>
     </nav>
     <div class="side-section">
@@ -253,6 +255,7 @@ const ENGINE_LABEL: Record<Engine, string> = {
   unreal: 'Unreal',
   'unity-mono': 'Unity',
   'unity-il2cpp': 'Unity (IL2CPP)',
+  'rpg-maker': 'RPG Maker MV/MZ',
   unknown: '',
 };
 const SOURCE_LABEL: Record<DetectSource, string> = {
@@ -852,10 +855,12 @@ function cheatInfoCard(cs: CheatState): string {
 
 function render() {
   renderSidebar();
-  $('#main').innerHTML = S.page.kind === 'library' ? renderLibrary() : renderGame();
+  if (S.page.kind === 'assist') mountAssist();
+  else $('#main').innerHTML = S.page.kind === 'library' ? renderLibrary() : renderGame();
   const search = $<HTMLInputElement>('#search');
-  search.disabled = S.page.kind !== 'game';
-  search.placeholder = S.page.kind === 'game' ? 'Search mods' : 'Open a game to search its mods';
+  search.disabled = S.page.kind === 'library';
+  search.value = S.page.kind === 'assist' ? assistQuery() : S.search;
+  search.placeholder = S.page.kind === 'assist' ? 'Search games and cheat names' : S.page.kind === 'game' ? 'Search mods' : 'Open a game to search its mods';
   updateArrows();
 }
 
@@ -1169,6 +1174,9 @@ document.addEventListener('click', async (e) => {
   switch (a) {
     case 'home':
       return go({ kind: 'library' });
+    case 'assist-library':
+      if (S.page.kind === 'game' && S.view) assistQuery(S.view.name);
+      return go({ kind: 'assist' });
     case 'back': {
       const p = S.history.pop();
       if (p) {
@@ -1305,6 +1313,7 @@ document.addEventListener('click', async (e) => {
 });
 
 $<HTMLInputElement>('#search').addEventListener('input', (e) => {
+  if (S.page.kind === 'assist') { assistQuery((e.target as HTMLInputElement).value); return; }
   S.search = (e.target as HTMLInputElement).value;
   if (S.page.kind === 'game') {
     $('#main').innerHTML = renderGame();

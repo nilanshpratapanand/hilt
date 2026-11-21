@@ -1,0 +1,39 @@
+[[cheat]]
+id = "party_gold"
+name = "Add 10,000 Gold"
+category = "Party"
+control = "button"
+hotkey = "F6"
+help = "Increase party gold up to the game's cap. Use on the map outside dialogue."
+status = "untested"
+notes = "Uses the stock RPG Maker party and actor API. Individual game builds have not been tested."
+
+[[cheat]]
+id = "party_recover"
+name = "Recover Party"
+category = "Party"
+control = "button"
+hotkey = "F7"
+help = "Restore HP and MP and clear states for all party members. Use on the map outside dialogue."
+status = "untested"
+notes = "Uses the stock RPG Maker party and actor API. Individual game builds have not been tested."
+
+[[cheat]]
+id = "party_restock"
+name = "Restock Consumables"
+category = "Party"
+control = "button"
+hotkey = "F9"
+help = "Add ten of each ordinary consumable already held, up to its item cap. Use on the map outside dialogue."
+status = "untested"
+notes = "Uses the stock RPG Maker party and actor API. Individual game builds have not been tested."
+
+[[cheat]]
+id = "party_level"
+name = "Gain One Level"
+category = "Party"
+control = "button"
+hotkey = "F10"
+help = "Give each party member one level, up to the game's level cap. Use on the map outside dialogue."
+status = "untested"
+notes = "Uses the stock RPG Maker party and actor API. Individual game builds have not been tested."

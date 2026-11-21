@@ -62,7 +62,7 @@ export interface GameView {
   mods: ModView[];
 }
 
-export type Engine = 're-engine' | 'unreal' | 'unity-mono' | 'unity-il2cpp' | 'unknown';
+export type Engine = 're-engine' | 'unreal' | 'unity-mono' | 'unity-il2cpp' | 'rpg-maker' | 'unknown';
 export type DetectSource = 'steam' | 'epic' | 'gog' | 'ubisoft' | 'game-bar' | 'scan' | 'manual';
 
 export interface Detected {

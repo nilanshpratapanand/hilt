@@ -1,0 +1,7 @@
+id = "rpg-maker"
+name = "RPG Maker MV/MZ"
+framework = "RPG Maker"
+script_dir = "js/plugins"
+data_dir = "hilt"
+reload_hint = "restart the game after installing the plug-in."
+menu_hint = "use Hilt or the listed keys on the map."

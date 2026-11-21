@@ -52,6 +52,7 @@ pub fn entry(dir: &Path, known_id: Option<&str>) -> Option<(&'static Game, &'sta
     }
     let engine_id = match hilt_core::detect::engine_of(dir) {
         hilt_core::detect::Engine::ReEngine => "re-engine",
+        hilt_core::detect::Engine::RpgMaker if hilt_core::detect::anti_cheat_of(dir).is_empty() => "rpg-maker",
         _ => return None,
     };
     let e = cat.engines.get(engine_id)?;
@@ -66,12 +67,14 @@ struct Paths {
 }
 
 fn paths(dir: &Path, g: &Game, e: &Engine) -> Paths {
-    let script_rel = format!("{}/{}", e.script_dir, g.install_as);
+    let base = if e.id == "rpg-maker" { hilt_core::detect::rpg_maker_root(dir).unwrap_or_else(|| dir.to_owned()) } else { dir.to_owned() };
+    let script = base.join(&e.script_dir).join(&g.install_as);
+    let script_rel = script.strip_prefix(dir).unwrap_or(&script).to_string_lossy().replace('\\', "/");
     Paths {
-        script: dir.join(&script_rel),
+        script,
         script_rel,
-        cfg: dir.join(&e.data_dir).join("cheats.ini"),
-        status: dir.join(&e.data_dir).join("cheats_status.json"),
+        cfg: base.join(&e.data_dir).join("cheats.ini"),
+        status: base.join(&e.data_dir).join("cheats_status.json"),
     }
 }
 
@@ -186,7 +189,9 @@ pub fn state(dir: &Path, known_id: Option<&str>, framework_ok: bool) -> CheatSta
     let p = paths(dir, g, e);
     let cfg = read_cfg(&p.cfg);
     let script = fs::read_to_string(&p.script).ok();
-    let installed = script.is_some();
+    let rpg = e.id == "rpg-maker";
+    let framework_ok = rpg || framework_ok;
+    let installed = script.is_some() && (!rpg || p.script.parent().and_then(Path::parent).is_some_and(crate::rpg_party::enabled));
     let outdated = script.as_deref().map(|s| s.replace("\r\n", "\n") != g.script).unwrap_or(false);
 
     let fresh = fs::metadata(&p.status)
@@ -262,6 +267,19 @@ fn need(dir: &Path, known_id: Option<&str>) -> Result<(&'static Game, &'static E
 pub fn install(dir: &Path, known_id: Option<&str>) -> Result<(), String> {
     let (g, e) = need(dir, known_id)?;
     let p = paths(dir, g, e);
+    if e.id == "rpg-maker" {
+        let _lock = crate::rpg_party::REGISTRY_EDIT.lock().map_err(|e| e.to_string())?;
+        let js = p.script.parent().and_then(Path::parent).ok_or("Missing plugin directory.")?;
+        crate::rpg_party::check_script(&p.script)?;
+        let existed = p.script.exists();
+        if !p.cfg.exists() { write_cfg(&p.cfg, &g.cheats, &BTreeMap::new()).map_err(|e| e.to_string())?; }
+        hilt_core::paths::write_atomic(&p.script,g.script.as_bytes()).map_err(|e| e.to_string())?;
+        if let Err(err) = crate::rpg_party::register(js,true) {
+            if !existed { fs::remove_file(&p.script).map_err(|e| e.to_string())?; }
+            return Err(err);
+        }
+        return Ok(());
+    }
     // A game-specific script replaces the engine pack's (both would fight over cheats.ini).
     if let Some(pack) = e.pack.as_ref().filter(|pk| pk.install_as != g.install_as) {
         let old = dir.join(&e.script_dir).join(&pack.install_as);
@@ -279,6 +297,11 @@ pub fn install(dir: &Path, known_id: Option<&str>) -> Result<(), String> {
 pub fn uninstall(dir: &Path, known_id: Option<&str>) -> Result<(), String> {
     let (g, e) = need(dir, known_id)?;
     let p = paths(dir, g, e);
+    let _lock = if e.id == "rpg-maker" { Some(crate::rpg_party::REGISTRY_EDIT.lock().map_err(|e| e.to_string())?) } else { None };
+    if e.id == "rpg-maker" {
+        crate::rpg_party::check_script(&p.script)?;
+        crate::rpg_party::register(p.script.parent().and_then(Path::parent).ok_or("Missing plugin directory.")?, false)?;
+    }
     if p.script.exists() {
         fs::remove_file(p.script).map_err(|e| e.to_string())?;
     }
@@ -329,6 +352,31 @@ pub fn all_off(dir: &Path, known_id: Option<&str>) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rpg_maker_pack_installs_sends_commands_and_uninstalls() {
+        for (base,core) in [("www","rpg_core.js"),("","rmmz_core.js")] {
+            let folder=tempfile::tempdir().unwrap();
+            let dir=folder.path();
+            let js=dir.join(base).join("js");
+            fs::create_dir_all(&js).unwrap();
+            fs::write(js.join(core),"").unwrap();
+            let original="// plugins\nvar $plugins =\n[{\"name\":\"Other\",\"status\":true,\"parameters\":{}}];\n";
+            fs::write(js.join("plugins.js"),original).unwrap();
+            install(dir,None).unwrap();
+            install(dir,None).unwrap();
+            let s=state(dir,None,false);
+            assert!(s.supported && s.installed && s.framework_ok && !s.outdated);
+            assert_eq!(s.cheats.len(),4);
+            set_value(dir,None,"party_gold",1.).unwrap();
+            assert!(fs::read_to_string(dir.join(base).join("hilt/cheats.ini")).unwrap().contains("party_gold=1"));
+            assert_eq!(fs::read_to_string(js.join("plugins.js.before-hilt-party")).unwrap(),original);
+            uninstall(dir,None).unwrap();
+            assert!(!state(dir,None,false).installed);
+            let registry=fs::read_to_string(js.join("plugins.js")).unwrap();
+            assert!(registry.contains("Other") && !registry.contains("HiltPartyTools"));
+        }
+    }
 
     #[test]
     fn re_engine_game_without_entry_gets_the_pack() {

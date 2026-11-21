@@ -1,7 +1,9 @@
 mod app;
+mod assist_library;
 mod art;
 mod cheats;
 mod framework_dl;
+mod rpg_party;
 mod sources;
 
 use tauri::Manager;
@@ -16,6 +18,9 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             app::overview,
+            assist_library::read_assist_library,
+            assist_library::reveal_assist_archive,
+            assist_library::open_assist_source,
             app::select_game,
             app::detect_games,
             app::cancel_detect,

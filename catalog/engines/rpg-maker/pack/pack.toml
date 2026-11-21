@@ -1,0 +1,3 @@
+name = "RPG Maker party tools"
+script = "HiltPartyTools.js"
+install_as = "HiltPartyTools.js"
