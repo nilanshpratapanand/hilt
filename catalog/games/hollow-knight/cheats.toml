@@ -42,7 +42,8 @@ category = "Player"
 control = "toggle"
 hotkey = "F5"
 help = "Dash again at once, also in the air. Works before you find Mothwing Cloak too; your save isn't changed."
-status = "untested"
+status = "verified"
+tested_builds = ["checked in game 22 Nov 2026"]
 notes = "Clears airDashed, dashCooldownTimer and shadowDashTimer every frame, and lets HeroController.CanDash pass its Mothwing Cloak check (PlayerData.canDash is set only during that check)."
 readout = { type = "counter", key = "dashes_given", text = "{n} dashes without the cloak" }
 
@@ -53,7 +54,8 @@ category = "Player"
 control = "toggle"
 hotkey = "F6"
 help = "Jump again in mid-air as often as you like. Works before you find Monarch Wings too; your save isn't changed."
-status = "untested"
+status = "verified"
+tested_builds = ["checked in game 22 Nov 2026"]
 notes = "Clears doubleJumped every frame, and lets HeroController.CanDoubleJump pass its Monarch Wings check (PlayerData.hasDoubleJump is set only during that check)."
 readout = { type = "counter", key = "double_jumps_given", text = "{n} jumps without wings" }
 
