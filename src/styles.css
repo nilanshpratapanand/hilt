@@ -386,3 +386,4 @@ input { font: inherit; color: inherit; }
 .status-line { display: inline-flex; align-items: center; gap: 10px; padding: 9px 16px; border-radius: 999px; background: rgba(125, 220, 111, 0.1); color: var(--good); font-weight: 700; font-size: 14px; margin: 0 0 14px; }
 .credit { color: var(--muted); font-size: 12px; margin: 0; }
 .credit a { color: var(--muted); text-decoration: underline; }
+.banner.ok { background: rgba(125, 220, 111, 0.08); border-color: rgba(125, 220, 111, 0.25); color: var(--good); }

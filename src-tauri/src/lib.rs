@@ -61,6 +61,7 @@ pub fn run() {
             app::trainer_search,
             app::trainer_pick,
             app::trainer_press,
+            app::trainer_stop,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Hilt");

@@ -69,6 +69,25 @@ fn slug(page: &str) -> String {
     page.trim_end_matches('/').rsplit('/').next().unwrap_or("trainer").to_string()
 }
 
+/// Where the program itself lives. Some PCs refuse to start programs from AppData\\Roaming
+/// or most of AppData\\Local, but allow the per-user Programs folder, which is meant for this.
+pub fn exe_dir(data: &Path, page: &str) -> PathBuf {
+    match std::env::var_os("LOCALAPPDATA") {
+        Some(l) if cfg!(windows) => PathBuf::from(l).join("Programs").join("Hilt").join("cheats").join(slug(page)),
+        _ => root(data).join(slug(page)),
+    }
+}
+
+/// Plain file name for the saved program. Windows refuses to start some of these under their
+/// original dotted release names ("Game.v1.5.68-v1.5.80.Plus.11...exe": path not found), so
+/// each game gets "<game>.exe" with letters, digits and dashes only.
+pub fn exe_name(page: &str) -> String {
+    let s = slug(page);
+    let base = s.strip_suffix("-trainer").unwrap_or(&s);
+    let clean: String = base.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').take(60).collect();
+    format!("{}.exe", if clean.is_empty() { "cheats" } else { &clean })
+}
+
 fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_global(Some(std::time::Duration::from_secs(90)))
@@ -152,7 +171,7 @@ fn page(data: &Path, entry: &IndexEntry, force: bool) -> Result<(TrainerPage, bo
 fn installed(data: &Path, entry: &IndexEntry) -> Option<Installed> {
     let dir = root(data).join(slug(&entry.page));
     let i: Installed = serde_json::from_slice(&fs::read(dir.join("installed.json")).ok()?).ok()?;
-    dir.join(&i.file).is_file().then_some(i)
+    (exe_dir(data, &entry.page).join(&i.file).is_file() || dir.join(&i.file).is_file()).then_some(i)
 }
 
 fn picks_path(data: &Path) -> PathBuf {
@@ -258,7 +277,7 @@ fn exe_in_zip(bytes: &[u8]) -> Result<(String, Vec<u8>), String> {
             best = Some((base, b));
         }
     }
-    best.ok_or_else(|| "The download has no trainer program in it.".into())
+    best.ok_or_else(|| "The download has no cheats program in it.".into())
 }
 
 /// Download the newest release into the cache and record it.
@@ -268,7 +287,7 @@ pub fn download(data: &Path, game_id: &str, names: &[String], game_dir: &Path) -
         return Err(b);
     }
     let (Some(page_url), Some(latest)) = (v.page.clone(), v.latest.clone()) else {
-        return Err(v.error.unwrap_or_else(|| "FLiNG has no trainer for this game.".into()));
+        return Err(v.error.unwrap_or_else(|| "No cheats found for this game.".into()));
     };
     if !t::is_download_url(&latest.url) {
         return Err("Unexpected download address.".into());
@@ -296,12 +315,14 @@ pub fn download(data: &Path, game_id: &str, names: &[String], game_dir: &Path) -
     } else if bytes.starts_with(b"PK") {
         exe_in_zip(&bytes)?.1
     } else {
-        return Err("FLiNG sent something that isn't a trainer (maybe a web page). Open the trainer page instead.".into());
+        return Err("The download wasn't a cheats program. Try again later.".into());
     };
     let dir = root(data).join(slug(&page_url));
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let file = format!("{}.exe", t::file_name(&latest.name));
-    hilt_core::paths::write_atomic(&dir.join(&file), &exe).map_err(|e| e.to_string())?;
+    let bin = exe_dir(data, &page_url);
+    fs::create_dir_all(&bin).map_err(|e| e.to_string())?;
+    let file = exe_name(&page_url);
+    hilt_core::paths::write_atomic(&bin.join(&file), &exe).map_err(|e| e.to_string())?;
     let old = installed_at(&dir);
     let rec = Installed {
         release: latest.name.clone(),
@@ -315,7 +336,8 @@ pub fn download(data: &Path, game_id: &str, names: &[String], game_dir: &Path) -
     if let Some(o) = old
         && o.file != file
     {
-        let _ = fs::remove_file(dir.join(o.file));
+        let _ = fs::remove_file(bin.join(&o.file));
+        let _ = fs::remove_file(dir.join(&o.file));
     }
     Ok(view(data, game_id, names, game_dir, false))
 }
@@ -336,6 +358,19 @@ fn process_running(file: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// Downloads saved before plain names were used get renamed once.
+fn rename_old(dir: &Path, page: &str, mut i: Installed) -> Result<Installed, String> {
+    let want = exe_name(page);
+    if i.file == want {
+        return Ok(i);
+    }
+    fs::rename(dir.join(&i.file), dir.join(&want)).map_err(|e| e.to_string())?;
+    i.file = want;
+    hilt_core::paths::write_atomic(&dir.join("installed.json"), &serde_json::to_vec_pretty(&i).map_err(|e| e.to_string())?)
+        .map_err(|e| e.to_string())?;
+    Ok(i)
+}
+
 fn installed_at(dir: &Path) -> Option<Installed> {
     serde_json::from_slice(&fs::read(dir.join("installed.json")).ok()?).ok()
 }
@@ -347,31 +382,108 @@ pub fn launch(data: &Path, game_id: &str, names: &[String], game_dir: &Path) -> 
         return Err(b);
     }
     let (Some(page_url), Some(i)) = (v.page, v.installed) else {
-        return Err("Download the trainer first.".into());
+        return Err("Get the cheats first.".into());
     };
     let dir = root(data).join(slug(&page_url));
-    let exe = dir.join(&i.file);
+    let i = rename_old(&dir, &page_url, i)?;
+    let bin = exe_dir(data, &page_url);
+    move_to_bin(&dir, &bin, &i.file)?;
+    let exe = bin.join(&i.file);
     let bytes = fs::read(&exe).map_err(|e| e.to_string())?;
     if format!("{:x}", Sha256::digest(&bytes)) != i.sha256 {
-        return Err("The trainer file changed since it was downloaded. Download it again.".into());
+        return Err("The cheats program changed since it was downloaded. Get it again.".into());
     }
-    shell_open(&exe, &dir)
+    shell_open(&exe, &bin)
 }
 
-/// ShellExecute, so Windows shows the admin prompt when the program's manifest asks for it.
+/// Programs saved next to the settings before the Programs folder was used move once.
+fn move_to_bin(dir: &Path, bin: &Path, file: &str) -> Result<(), String> {
+    let (old, new) = (dir.join(file), bin.join(file));
+    if new.is_file() || !old.is_file() || old == new {
+        return Ok(());
+    }
+    fs::create_dir_all(bin).map_err(|e| e.to_string())?;
+    if fs::rename(&old, &new).is_err() {
+        fs::copy(&old, &new).map_err(|e| e.to_string())?;
+        let _ = fs::remove_file(&old);
+    }
+    Ok(())
+}
+
+/// Start the program with its window hidden: Hilt is the only screen. ShellExecuteEx still
+/// shows Windows' admin prompt if a program asks for one. Windows the program opens later are
+/// hidden too, for a few seconds after start.
 #[cfg(windows)]
 fn shell_open(file: &Path, dir: &Path) -> Result<(), String> {
     use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::UI::Shell::ShellExecuteW;
-    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    use windows_sys::Win32::System::Threading::GetProcessId;
+    use windows_sys::Win32::UI::Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW};
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_HIDE;
     let wide = |p: &std::ffi::OsStr| p.encode_wide().chain(Some(0)).collect::<Vec<u16>>();
     let (f, d, verb) = (wide(file.as_os_str()), wide(dir.as_os_str()), wide("open".as_ref()));
-    let r = unsafe { ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), f.as_ptr(), std::ptr::null(), d.as_ptr(), SW_SHOWNORMAL) };
-    match r as isize {
-        n if n > 32 => Ok(()),
-        5 | 1223 => Err("Windows blocked it or the admin prompt was declined.".into()),
-        n => Err(format!("Couldn't start the cheats program (code {n}).")),
+    let mut info: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
+    info.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
+    info.fMask = SEE_MASK_NOCLOSEPROCESS;
+    info.lpVerb = verb.as_ptr();
+    info.lpFile = f.as_ptr();
+    info.lpDirectory = d.as_ptr();
+    info.nShow = SW_HIDE;
+    if unsafe { ShellExecuteExW(&mut info) } == 0 {
+        let code = std::io::Error::last_os_error().raw_os_error().unwrap_or(0);
+        return Err(match code {
+            1223 => "The admin prompt was declined.".into(),
+            5 => "Windows blocked the cheats program.".into(),
+            n => format!("Couldn't start the cheats program (code {n})."),
+        });
     }
+    let pid = unsafe { GetProcessId(info.hProcess) };
+    let handle = info.hProcess as usize;
+    // Hide its windows until it exits: quickly at first, then once a second.
+    std::thread::spawn(move || {
+        use windows_sys::Win32::System::Threading::WaitForSingleObject;
+        let h = handle as windows_sys::Win32::Foundation::HANDLE;
+        for tick in 0u32.. {
+            hide_windows_of(pid);
+            let wait = if tick < 50 { 100 } else { 1000 };
+            if unsafe { WaitForSingleObject(h, wait) } == 0 {
+                break;
+            }
+        }
+        unsafe { windows_sys::Win32::Foundation::CloseHandle(h) };
+    });
+    Ok(())
+}
+
+#[cfg(windows)]
+fn hide_windows_of(pid: u32) {
+    use windows_sys::Win32::Foundation::{HWND, LPARAM};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowThreadProcessId, IsWindowVisible, SW_HIDE, ShowWindow};
+    unsafe extern "system" fn each(hwnd: HWND, lp: LPARAM) -> i32 {
+        let mut owner = 0u32;
+        unsafe {
+            GetWindowThreadProcessId(hwnd, &mut owner);
+            if owner == lp as u32 && IsWindowVisible(hwnd) != 0 {
+                ShowWindow(hwnd, SW_HIDE);
+            }
+        }
+        1
+    }
+    unsafe { EnumWindows(Some(each), pid as LPARAM) };
+}
+
+/// Stop the cheats program (it has no visible window to close).
+pub fn stop(data: &Path, game_id: &str, names: &[String], game_dir: &Path) -> Result<(), String> {
+    let v = view(data, game_id, names, game_dir, false);
+    let Some(i) = v.installed else { return Ok(()) };
+    let mut cmd = std::process::Command::new("taskkill");
+    cmd.args(["/IM", &i.file, "/F"]);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000);
+    }
+    let _ = cmd.output();
+    Ok(())
 }
 
 #[cfg(not(windows))]
@@ -426,7 +538,7 @@ fn send_keys(_: &[u16], _: u16) -> Result<(), String> {
 }
 
 pub fn folder(data: &Path, game_id: &str, names: &[String], game_dir: &Path) -> Option<PathBuf> {
-    view(data, game_id, names, game_dir, false).page.map(|p| root(data).join(slug(&p)))
+    view(data, game_id, names, game_dir, false).page.map(|p| exe_dir(data, &p))
 }
 
 #[cfg(test)]
@@ -477,6 +589,31 @@ mod tests {
             return; // detector uses different markers; covered by its own tests
         }
         assert!(v.blocked.is_some() && !v.found);
+    }
+
+    #[test]
+    fn saved_programs_get_plain_names_and_old_ones_are_renamed() {
+        assert_eq!(exe_name("https://flingtrainer.com/trainer/hollow-knight-trainer/"), "hollow-knight.exe");
+        assert_eq!(exe_name("https://flingtrainer.com/trainer/resident-evil-4-trainer/"), "resident-evil-4.exe");
+        let d = tempfile::tempdir().unwrap();
+        let page = "https://flingtrainer.com/trainer/hollow-knight-trainer/";
+        fs::write(d.path().join("Hollow.Knight.v1.5.Plus.11.exe"), b"MZ").unwrap();
+        let old = Installed { release: "r".into(), file: "Hollow.Knight.v1.5.Plus.11.exe".into(), sha256: "x".into(), bytes: 2, at: 0 };
+        let new = rename_old(d.path(), page, old).unwrap();
+        assert_eq!(new.file, "hollow-knight.exe");
+        assert!(d.path().join("hollow-knight.exe").is_file());
+        assert!(installed_at(d.path()).unwrap().file == "hollow-knight.exe");
+    }
+
+    #[test]
+    fn old_downloads_move_to_the_programs_folder() {
+        let d = tempfile::tempdir().unwrap();
+        let (old, bin) = (d.path().join("old"), d.path().join("bin"));
+        fs::create_dir_all(&old).unwrap();
+        fs::write(old.join("g.exe"), b"MZ").unwrap();
+        move_to_bin(&old, &bin, "g.exe").unwrap();
+        assert!(bin.join("g.exe").is_file() && !old.join("g.exe").exists());
+        move_to_bin(&old, &bin, "g.exe").unwrap();
     }
 
     #[test]

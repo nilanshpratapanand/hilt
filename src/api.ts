@@ -208,6 +208,7 @@ export const api = {
   trainerFolder: (id: string) => invoke<void>('trainer_folder', { id }),
   trainerSearch: (query: string) => invoke<TrainerEntry[]>('trainer_search', { query }),
   trainerPick: (id: string, page: string | null) => invoke<TrainerView>('trainer_pick', { id, page }),
+  trainerStop: (id: string) => invoke<void>('trainer_stop', { id }),
   trainerPress: (key: string) => invoke<void>('trainer_press', { key }),
   openTrainerPage: (url: string) => invoke<void>('open_trainer_page', { url }),
   reshadeState: (id: string) => invoke<ReshadeView>('reshade_state', { id }),

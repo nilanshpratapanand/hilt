@@ -777,7 +777,8 @@ function trainerBanner(t: TrainerView): string {
       ${t.update ? `<button class="pill ghost sm" data-action="tr-download" ${busy ? 'disabled' : ''}>${spin('download')}Update</button>` : ''}
       <button class="pill primary sm" data-action="tr-launch" ${busy ? 'disabled' : ''}>${icon('play', 16)}Start cheats</button></div>`;
   }
-  return `<div class="status-line on">${icon('ok', 16)}<span>Cheats are running. Flip a switch here or press its key in game.</span></div>`;
+  return `<div class="banner ok">${icon('ok', 20)}<div class="grow"><b>Cheats are running.</b><div class="s">Flip a switch here or press its key in game. Number options use their default values.</div></div>
+    <button class="pill ghost sm" data-action="tr-stop" ${busy ? 'disabled' : ''}>${icon('square', 15)}Stop cheats</button></div>`;
 }
 
 function trainerRow(t: TrainerView, o: TrainerView['options'][number]): string {
@@ -813,7 +814,7 @@ function renderTrainer(t: TrainerView | null): string {
     .join('');
   const picker = S.trainerPicker ? `<div class="card tr-change"><div class="card-head">${icon('search', 18)}<span>Pick the right game</span></div>${trainerPicker()}</div>` : '';
   return `${picker}${trainerBanner(t)}${t.error ? `<div class="note warn">${icon('warn', 16)}<span>${h(t.error)}</span></div>` : ''}${sections}
-    <div class="note">${icon('info', 16)}<span>Switches here press the same keys as the keyboard. Options that set a number use the value in the cheats window.</span></div>`;
+    <div class="note">${icon('info', 16)}<span>Switches press the same keys as the keyboard, so the key shown also works in game.</span></div>`;
 }
 
 function trainerResults(): string {
@@ -909,6 +910,11 @@ async function trainerAction(kind?: string) {
     if (kind === 'tr-download') {
       S.trainer = await api.trainerDownload(v.id);
       toast('Cheats downloaded.');
+    } else if (kind === 'tr-stop') {
+      await api.trainerStop(v.id);
+      S.trainerOn = new Set();
+      toast('Cheats stopped.');
+      setTimeout(() => S.view && loadTrainer(S.view.id, false), 800);
     } else if (kind === 'tr-launch') {
       await api.trainerLaunch(v.id);
       toast('Cheats started.'); S.trainerOn = new Set(); setTimeout(() => S.view && loadTrainer(S.view.id, false), 4000);
@@ -1496,6 +1502,7 @@ document.addEventListener('click', async (e) => {
       S.pickedTab = true;
       return render();
     case 'tr-download':
+    case 'tr-stop':
     case 'tr-launch':
     case 'tr-folder':
     case 'tr-refresh':

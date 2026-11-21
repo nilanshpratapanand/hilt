@@ -1055,6 +1055,14 @@ pub async fn trainer_pick(st: State<'_, AppState>, id: String, page: Option<Stri
 }
 
 #[tauri::command]
+pub async fn trainer_stop(st: State<'_, AppState>, id: String) -> Res<()> {
+    let g = st.game(&id)?;
+    let data = st.data_dir.clone();
+    let cache = identity_cache(&st, &g);
+    blocking(move || crate::trainers::stop(&data, &g.id, &game_names(&cache, &g), &g.dir)).await?
+}
+
+#[tauri::command]
 pub async fn trainer_press(key: String) -> Res<()> {
     blocking(move || crate::trainers::press(&key)).await?
 }
