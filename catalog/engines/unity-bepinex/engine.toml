@@ -1,0 +1,9 @@
+id = "unity-bepinex"
+name = "Unity (Mono)"
+framework = "BepInEx"
+# Relative to the game folder.
+script_dir = "BepInEx/plugins"
+data_dir = "hilt"
+script_ext = ".dll"
+reload_hint = "restart the game so BepInEx loads the new version."
+menu_hint = ""

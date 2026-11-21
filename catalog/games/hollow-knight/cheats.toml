@@ -1,0 +1,123 @@
+# Hollow Knight (Unity, Mono). Hilt's own BepInEx plugin (packs/hollow-knight/Plugin.cs),
+# written from the game's Assembly-CSharp.dll: PlayerData, HeroController, HealthManager.
+# Number and slider hotkeys: the key steps the value up, Shift + the key steps it down.
+
+[[cheat]]
+id = "god_mode"
+name = "God Mode"
+category = "Player"
+control = "toggle"
+hotkey = "F1"
+help = "Enemies, spikes and hazards can't hurt you."
+status = "untested"
+notes = "Skips HeroController.TakeDamage, so hits never land."
+readout = { type = "counter", key = "hits_blocked", text = "{n} hits blocked" }
+
+[[cheat]]
+id = "inf_health"
+name = "Unlimited Health"
+category = "Player"
+control = "toggle"
+hotkey = "F2"
+help = "You still get hit, but your masks refill straight away."
+status = "untested"
+notes = "Tops health back up to max with HeroController.AddHealth."
+readout = { type = "gauge", key = "hp" }
+
+[[cheat]]
+id = "inf_soul"
+name = "Unlimited Soul"
+category = "Player"
+control = "toggle"
+hotkey = "F3"
+help = "Your soul vessel stays full for spells and healing."
+status = "untested"
+notes = "Refills with HeroController.AddMPCharge."
+readout = { type = "gauge", key = "soul" }
+
+[[cheat]]
+id = "inf_dashes"
+name = "Unlimited Dashes"
+category = "Player"
+control = "toggle"
+hotkey = "F5"
+help = "Dash again at once, also in the air. Works once you have Mothwing Cloak."
+status = "untested"
+notes = "Clears airDashed, dashCooldownTimer and shadowDashTimer every frame."
+
+[[cheat]]
+id = "inf_jumps"
+name = "Unlimited Double Jumps"
+category = "Player"
+control = "toggle"
+hotkey = "F6"
+help = "Double jump as often as you like. Works once you have Monarch Wings."
+status = "untested"
+notes = "Clears doubleJumped every frame."
+
+[[cheat]]
+id = "run_speed"
+name = "Run Speed"
+category = "Player"
+control = "slider"
+hotkey = "F10"
+help = "How fast the Knight runs. 1x is normal."
+status = "untested"
+notes = "Scales HeroController.RUN_SPEED; the original is put back at 1x."
+args = { min = 1.0, max = 3.0, step = 0.25, default = 1.0, unit = "x" }
+
+[[cheat]]
+id = "add_geo"
+name = "Add 1000 Geo"
+category = "Inventory"
+control = "button"
+hotkey = "F4"
+help = "Adds 1000 Geo each press."
+status = "untested"
+notes = "Calls HeroController.AddGeo(1000)."
+readout = { type = "number", key = "geo", text = "{n} Geo" }
+
+[[cheat]]
+id = "charm_slots"
+name = "Charm Notches"
+category = "Inventory"
+control = "number"
+hotkey = "F7"
+help = "How many charm notches you have, up to 11. 0 keeps your own."
+status = "untested"
+notes = "Writes PlayerData.charmSlots; your own count is put back at 0."
+args = { min = 0.0, max = 11.0, step = 1.0, default = 0.0, unit = "" }
+readout = { type = "number", key = "charm_slots", text = "{n} now" }
+
+[[cheat]]
+id = "one_hit_kill"
+name = "One-Hit Kills"
+category = "Enemies"
+control = "toggle"
+hotkey = "F8"
+help = "Any hit on an enemy kills it."
+status = "untested"
+notes = "Sets the hit's damage to 9999 in HealthManager.TakeDamage."
+readout = { type = "counter", key = "one_hit_kills", text = "{n} kills" }
+
+[[cheat]]
+id = "damage_mult"
+name = "Damage Multiplier"
+category = "Enemies"
+control = "number"
+hotkey = "F9"
+help = "Multiplies the damage you deal. 1x is normal."
+status = "untested"
+notes = "Scales the hit's damage in HealthManager.TakeDamage."
+args = { min = 1.0, max = 10.0, step = 1.0, default = 1.0, unit = "x" }
+
+[[cheat]]
+id = "game_speed"
+name = "Game Speed"
+category = "Game"
+control = "slider"
+hotkey = "F11"
+help = "Speeds the whole game up or slows it down. Pauses are left alone."
+status = "untested"
+notes = "Sets Time.timeScale only while the game is running at normal speed."
+args = { min = 0.25, max = 3.0, step = 0.25, default = 1.0, unit = "x" }

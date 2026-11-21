@@ -1,0 +1,11 @@
+id = "hollow-knight"
+name = "Hollow Knight"
+engine = "unity-bepinex"
+exe = ["hollow_knight.exe"]
+steam_app_id = 367520
+nexus_domain = "hollowknight"
+anti_cheat = "none"
+# Built by packs/hollow-knight/build.ps1 from Plugin.cs (kept here so the ids are checked).
+script = "HiltHollowKnight.dll.b64"
+source = "Plugin.cs"
+install_as = "HiltHollowKnight.dll"

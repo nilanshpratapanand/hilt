@@ -93,6 +93,39 @@ pub fn latest(cache_dir: &Path) -> Result<Downloaded, String> {
     Ok(Downloaded { zip: path, release: rel.tag_name })
 }
 
+/// Download (or reuse) the one BepInEx build Hilt installs, refused unless it matches the
+/// pinned SHA-256.
+pub fn bepinex(cache_dir: &Path) -> Result<PathBuf, String> {
+    use hilt_core::framework::{BEPINEX_SHA256, BEPINEX_URL, BEPINEX_VERSION};
+    fs::create_dir_all(cache_dir).map_err(|e| e.to_string())?;
+    let path = cache_dir.join(format!("BepInEx_win_x64_{BEPINEX_VERSION}.zip"));
+    if path.is_file() && matches_hash(&path, Some(BEPINEX_SHA256)) {
+        return Ok(path);
+    }
+    let mut resp = agent()
+        .get(BEPINEX_URL)
+        .header("User-Agent", "Hilt")
+        .call()
+        .map_err(|e| format!("Couldn't download BepInEx ({e}). Check your internet and try again."))?;
+    let mut bytes = Vec::new();
+    resp.body_mut()
+        .as_reader()
+        .take(MAX_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| format!("Download failed: {e}"))?;
+    if bytes.len() as u64 > MAX_BYTES {
+        return Err("The BepInEx download is unexpectedly large, so Hilt stopped.".into());
+    }
+    let tmp = path.with_extension("part");
+    fs::write(&tmp, &bytes).map_err(|e| e.to_string())?;
+    if !matches_hash(&tmp, Some(BEPINEX_SHA256)) {
+        let _ = fs::remove_file(&tmp);
+        return Err("The BepInEx download didn't match the expected checksum, so it wasn't used.".into());
+    }
+    fs::rename(&tmp, &path).map_err(|e| e.to_string())?;
+    Ok(path)
+}
+
 /// True when there's no published hash to compare, or the file matches it.
 fn matches_hash(p: &Path, want: Option<&str>) -> bool {
     match want {
@@ -115,5 +148,16 @@ mod tests {
         // Second call reuses the cached zip.
         let again = super::latest(&d).expect("cached");
         assert_eq!(again.zip, got.zip);
+    }
+
+    /// Hits GitHub. `cargo test --lib -- --ignored real_bepinex`.
+    #[test]
+    #[ignore]
+    fn real_bepinex() {
+        let d = std::env::temp_dir().join("hilt-bepinex-test");
+        let zip = super::bepinex(&d).expect("download");
+        let items = hilt_core::framework::extract_bepinex(&zip, &d.join("out")).expect("BepInEx zip");
+        println!("{} files", items.len());
+        assert_eq!(super::bepinex(&d).expect("cached"), zip);
     }
 }

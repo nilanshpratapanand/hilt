@@ -28,6 +28,11 @@ export interface Frameworks {
   re_engine: boolean;
   /** Release tag when Hilt installed REFramework ('local' for a picked zip). */
   hilt_reframework: string | null;
+  /** Unity game running C# (Mono): BepInEx plugins work. */
+  unity_mono: boolean;
+  bepinex: boolean;
+  /** BepInEx version when Hilt installed it. */
+  hilt_bepinex: string | null;
 }
 
 export interface ModView {

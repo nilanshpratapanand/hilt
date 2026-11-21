@@ -497,26 +497,44 @@ function refActions(v: GameView) {
   return '';
 }
 
+/** BepInEx row actions (Unity Mono games). Hilt only removes a BepInEx it installed itself. */
+function bepActions(v: GameView) {
+  const f = v.frameworks;
+  const busy = S.busy.has('framework');
+  const off = busy || v.running;
+  if (!f.bepinex) {
+    return `<div class="st-actions">
+      <button class="pill primary sm" data-action="fw-install" ${off ? 'disabled' : ''}>${icon(busy ? 'spinner' : 'download', 15, busy ? 'spin' : '')}${busy ? 'Installing…' : 'Install BepInEx'}</button>
+    </div>`;
+  }
+  if (f.hilt_bepinex !== null) {
+    return `<div class="st-actions"><button class="pill ghost sm" data-action="fw-remove" ${off ? 'disabled' : ''}>Remove</button></div>`;
+  }
+  return '';
+}
+
 function statusCard(v: GameView) {
   const f = v.frameworks;
   const refOpt = (label: string, key: string, val: boolean | null, help: string) =>
     `<div class="st-row toggle"><span class="st-label">${label}<span class="help">${help}</span></span>
       ${val === null ? `<span class="st-val muted">—</span>` : seg(val, `data-ref="${key}"`, S.busy.has(key), v.running || !f.reframework)}</div>`;
+  const ref = f.re_engine || f.reframework;
+  const bep = f.unity_mono || f.bepinex;
   return `<div class="card">
     <div class="card-head">${icon('layers', 18)}<span>Game status</span></div>
     <div class="card-group">
       <div class="group-label">FRAMEWORKS</div>
-      ${statusRow('REFramework', refStatus(f), f.reframework)}
-      ${refActions(v)}
+      ${ref ? `${statusRow('REFramework', refStatus(f), f.reframework)}${refActions(v)}` : ''}
+      ${bep ? `${statusRow('BepInEx', !f.bepinex ? 'Not installed' : f.hilt_bepinex !== null ? `Installed by Hilt · ${h(f.hilt_bepinex)}` : 'Installed', f.bepinex ? true : null)}${bepActions(v)}` : ''}
       ${statusRow('ReShade', f.reshade ? 'Installed' : 'Not found', f.reshade ? true : null)}
       ${f.fluffy_version !== null ? statusRow('Fluffy Mod Manager', `${h(f.fluffy_version || 'Found')} · not used by Hilt`, null) : ''}
       ${f.vortex_files ? statusRow('Vortex', `${f.vortex_files} files managed`, null) : ''}
     </div>
-    <div class="card-group">
+    ${ref ? `<div class="card-group">
       <div class="group-label">REFRAMEWORK SETTINGS</div>
       ${refOpt('Loose File Loader', 'LooseFileLoader_Enabled', f.loose_file_loader, 'Needed for natives mods')}
       ${refOpt('Load PAK folder', 'IntegrityCheckBypass_LoadPakDirectory', f.load_pak_directory, 'Needed for PAK mods')}
-    </div>
+    </div>` : ''}
     <button class="path-link" data-action="open-game-folder" title="Open folder">${icon('folderOpen', 15)}<span>${h(v.dir)}</span></button>
   </div>`;
 }
@@ -602,10 +620,12 @@ function cheatReadout(cs: CheatState, c: CheatRow): string {
 
 function cheatBanner(cs: CheatState): string {
   if (!cs.framework_ok) {
-    return `<div class="banner warn">${icon('warn', 20)}<div class="grow"><b>${h(cs.framework)} isn't installed in this game folder.</b><div class="s">Hilt's cheats for this game run inside ${h(cs.framework)}. Use <b>Install ${h(cs.framework)}</b> under Game status.</div></div></div>`;
+    const busy = S.busy.has('framework');
+    return `<div class="banner">${icon('zap', 20)}<div class="grow"><b>Set up cheats for this game</b><div class="s">Hilt installs ${h(cs.framework)}, which the cheats run inside, then its cheats. Everything can be removed again under Game status.</div></div>
+      <button class="pill primary sm" data-action="fw-install" ${busy || S.view?.running ? 'disabled' : ''}>${icon(busy ? 'spinner' : 'download', 15, busy ? 'spin' : '')}${busy ? 'Setting up…' : 'Set up'}</button></div>`;
   }
   if (!cs.installed) {
-    return `<div class="banner">${icon('zap', 20)}<div class="grow"><b>Install Hilt's cheat engine into the game</b><div class="s">Adds one script, ${h(cs.script_path)}. You can remove it any time.</div></div><button class="pill primary sm" data-action="install-cheats">Install</button></div>`;
+    return `<div class="banner">${icon('zap', 20)}<div class="grow"><b>Install Hilt's cheat engine into the game</b><div class="s">Adds one file, ${h(cs.script_path)}. You can remove it any time.</div></div><button class="pill primary sm" data-action="install-cheats">Install</button></div>`;
   }
   if (cs.outdated) {
     return `<div class="banner">${icon('refresh', 20)}<div class="grow"><b>A newer cheat engine is available</b><div class="s">Update it${cs.reload_hint ? `, then ${h(cs.reload_hint)}` : '.'}</div></div><button class="pill primary sm" data-action="install-cheats">Update</button></div>`;
@@ -844,7 +864,7 @@ function renderCheats(cs: CheatState): string {
   const sections = [...groups]
     .map(
       ([cat, list]) => `<div class="section">
-      <div class="section-head static">${icon('zap', 17)}<span class="t">${h(cat)}</span><span class="hint">Applied by Hilt's ${h(cs.framework)} script</span><span class="grow"></span><span class="n">${list.filter((c) => c.on).length}/${list.length} on</span></div>
+      <div class="section-head static">${icon('zap', 17)}<span class="t">${h(cat)}</span><span class="hint">Runs inside ${h(cs.framework)}</span><span class="grow"></span><span class="n">${list.filter((c) => c.on).length}/${list.length} on</span></div>
       <div class="rows">${list.map((c) => cheatRow(cs, c)).join('')}</div>
     </div>`,
     )
@@ -990,10 +1010,14 @@ async function frameworkAction(kind: 'install' | 'zip' | 'remove') {
     if (typeof res !== 'string') return;
     zip = res;
   }
+  const bep = v.frameworks.unity_mono || v.frameworks.bepinex;
+  const name = bep ? 'BepInEx' : 'REFramework';
   if (kind === 'remove') {
     const r = await modal(
-      'Remove REFramework?',
-      `<p>Hilt takes out the <b>dinput8.dll</b> it installed and puts back whatever was there before. REFramework's own <b>reframework</b> folder (settings and logs) stays, so a reinstall picks up where you left off. Mods and cheats that need REFramework stop working until it's back.</p>`,
+      `Remove ${name}?`,
+      bep
+        ? `<p>Hilt takes out the BepInEx files it installed and puts back anything that was there before. Hilt's cheats for this game are switched off and removed with it. BepInEx's own settings and logs stay.</p>`
+        : `<p>Hilt takes out the <b>dinput8.dll</b> it installed and puts back whatever was there before. REFramework's own <b>reframework</b> folder (settings and logs) stays, so a reinstall picks up where you left off. Mods and cheats that need REFramework stop working until it's back.</p>`,
       [{ label: 'Cancel', value: 'cancel' }, { label: 'Remove', value: 'ok', style: 'primary' }],
     );
     if (!r || r.value !== 'ok') return;
@@ -1002,8 +1026,18 @@ async function frameworkAction(kind: 'install' | 'zip' | 'remove') {
   render();
   try {
     S.view = kind === 'remove' ? await api.frameworkRemove(v.id) : await api.frameworkInstall(v.id, zip);
-    toast(kind === 'remove' ? 'REFramework removed.' : 'REFramework installed. Start the game once and it sets itself up.');
     S.cheats = await api.cheatState(v.id).catch(() => S.cheats);
+    // One click sets up cheats: once the framework is in, put Hilt's cheats in too.
+    if (kind !== 'remove' && S.cheats?.supported && S.cheats.framework_ok && !S.cheats.installed) {
+      S.cheats = await api.installCheats(v.id);
+    }
+    toast(
+      kind === 'remove'
+        ? `${name} removed.`
+        : bep
+          ? S.cheats?.installed ? 'Cheats are set up. Start the game and load a save.' : 'BepInEx installed.'
+          : 'REFramework installed. Start the game once and it sets itself up.',
+    );
   } catch (e) {
     toast(errText(e), 'error');
   } finally {

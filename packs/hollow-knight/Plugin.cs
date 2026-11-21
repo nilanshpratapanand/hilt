@@ -13,7 +13,7 @@ using UnityEngine;
 
 namespace Hilt
 {
-    [BepInPlugin("hilt.cheats.hollowknight", "Hilt cheats", "1.0.0")]
+    [BepInPlugin("hilt.cheats.hollowknight", "Hilt cheats", "1.0.1")]
     public class HollowKnightCheats : BaseUnityPlugin
     {
         internal static HollowKnightCheats I;
@@ -84,13 +84,13 @@ namespace Hilt
 
         void Update()
         {
-            try
-            {
-                if (Time.unscaledTime >= nextRead) { nextRead = Time.unscaledTime + 0.25f; ReadCfg(false); }
-                Keys();
-                Apply();
-            }
-            catch (Exception e) { errors["update"] = e.GetType().Name + ": " + e.Message; }
+            // Separate tries: a failing hotkey read must never stop the cheats themselves.
+            try { if (Time.unscaledTime >= nextRead) { nextRead = Time.unscaledTime + 0.25f; ReadCfg(false); } }
+            catch (Exception e) { errors["settings"] = e.GetType().Name + ": " + e.Message; }
+            try { Apply(); errors.Remove("cheats"); }
+            catch (Exception e) { errors["cheats"] = e.GetType().Name + ": " + e.Message; }
+            try { Keys(); }
+            catch (Exception e) { errors["hotkeys"] = e.GetType().Name + ": " + e.Message; }
             if (Time.unscaledTime >= nextStatus) { nextStatus = Time.unscaledTime + 1f; WriteStatus(); }
         }
 
@@ -225,14 +225,14 @@ namespace Hilt
             {
                 var pd = PlayerData.instance;
                 var inGame = HeroController.SilentInstance != null && pd != null;
-                var values = new Dictionary<string, int>();
+                // Raw JSON values: gauges are [current, max], the rest plain numbers.
+                var values = new Dictionary<string, string>();
                 if (inGame)
                 {
-                    values["health"] = pd.health;
-                    values["max_health"] = pd.maxHealth;
-                    values["soul"] = pd.MPCharge;
-                    values["geo"] = pd.geo;
-                    values["charm_slots"] = pd.charmSlots;
+                    values["hp"] = "[" + pd.health + "," + pd.maxHealth + "]";
+                    values["soul"] = "[" + pd.MPCharge + "," + pd.maxMP + "]";
+                    values["geo"] = pd.geo.ToString(CultureInfo.InvariantCulture);
+                    values["charm_slots"] = pd.charmSlots.ToString(CultureInfo.InvariantCulture);
                 }
                 var sb = new StringBuilder("{\"in_game\":").Append(inGame ? "true" : "false");
                 Obj(sb, "hooks", hooks, true);

@@ -59,6 +59,21 @@ pub fn entry(dir: &Path, known_id: Option<&str>) -> Option<(&'static Game, &'sta
     Some((e.pack.as_ref()?, e))
 }
 
+/// The bytes that get installed: the script text, or for a compiled plugin the DLL the catalog
+/// holds as base64.
+fn payload(g: &Game, e: &Engine) -> Result<Vec<u8>, String> {
+    if e.ext() != ".dll" {
+        return Ok(g.script.as_bytes().to_vec());
+    }
+    use base64::Engine as _;
+    let text: String = g.script.chars().filter(|c| !c.is_whitespace()).collect();
+    let bytes = base64::prelude::BASE64_STANDARD.decode(text).map_err(|e| format!("{}: bad plugin data ({e})", g.id))?;
+    if bytes.len() < 1024 || &bytes[..2] != b"MZ" {
+        return Err(format!("{}: the plugin in the catalog isn't a DLL", g.id));
+    }
+    Ok(bytes)
+}
+
 struct Paths {
     script: PathBuf,
     script_rel: String,
@@ -188,11 +203,15 @@ pub fn state(dir: &Path, known_id: Option<&str>, framework_ok: bool) -> CheatSta
     let Some((g, e)) = entry(dir, known_id) else { return unsupported(framework_ok) };
     let p = paths(dir, g, e);
     let cfg = read_cfg(&p.cfg);
-    let script = fs::read_to_string(&p.script).ok();
+    let script = fs::read(&p.script).ok();
     let rpg = e.id == "rpg-maker";
     let framework_ok = rpg || framework_ok;
     let installed = script.is_some() && (!rpg || p.script.parent().and_then(Path::parent).is_some_and(crate::rpg_party::enabled));
-    let outdated = script.as_deref().map(|s| s.replace("\r\n", "\n") != g.script).unwrap_or(false);
+    let outdated = match (&script, e.ext()) {
+        (None, _) => false,
+        (Some(b), ".dll") => payload(g, e).map(|want| *b != want).unwrap_or(false),
+        (Some(b), _) => String::from_utf8_lossy(b).replace("\r\n", "\n") != g.script,
+    };
 
     let fresh = fs::metadata(&p.status)
         .and_then(|m| m.modified())
@@ -287,7 +306,7 @@ pub fn install(dir: &Path, known_id: Option<&str>) -> Result<(), String> {
             fs::remove_file(&old).map_err(|e| e.to_string())?;
         }
     }
-    hilt_core::paths::write_atomic(&p.script, g.script.as_bytes()).map_err(|e| e.to_string())?;
+    hilt_core::paths::write_atomic(&p.script, &payload(g, e)?).map_err(|e| e.to_string())?;
     if !p.cfg.exists() {
         write_cfg(&p.cfg, &g.cheats, &BTreeMap::new()).map_err(|e| e.to_string())?;
     }
@@ -460,6 +479,29 @@ mod tests {
         }
         let (_, e) = entry(Path::new("G"), Some("onimusha-wots")).unwrap();
         assert_eq!(paths(Path::new("G"), g, e).script_rel, "reframework/autorun/hilt_cheats.lua");
+    }
+
+    #[test]
+    fn hollow_knight_installs_the_plugin_dll() {
+        let d = tempfile::tempdir().unwrap();
+        fs::write(d.path().join("hollow_knight.exe"), b"").unwrap();
+        let (g, e) = entry(d.path(), None).expect("found by exe");
+        assert_eq!((g.id.as_str(), e.id.as_str(), e.ext()), ("hollow-knight", "unity-bepinex", ".dll"));
+        assert_eq!(g.cheats.len(), 11);
+        install(d.path(), None).unwrap();
+        let dll = d.path().join("BepInEx/plugins/HiltHollowKnight.dll");
+        let bytes = fs::read(&dll).unwrap();
+        assert_eq!(&bytes[..2], b"MZ");
+        let s = state(d.path(), None, true);
+        assert!(s.supported && s.installed && !s.outdated, "fresh install is current");
+        assert_eq!(s.script_path, "BepInEx/plugins/HiltHollowKnight.dll");
+        fs::write(&dll, [b"MZ".as_slice(), &[0u8; 2000]].concat()).unwrap();
+        assert!(state(d.path(), None, true).outdated, "a different DLL is outdated");
+        set_value(d.path(), None, "run_speed", 1.6).unwrap();
+        let ini = fs::read_to_string(d.path().join("hilt/cheats.ini")).unwrap();
+        assert!(ini.contains("run_speed=1.5\n"), "{ini}");
+        uninstall(d.path(), None).unwrap();
+        assert!(!dll.exists());
     }
 
     #[test]

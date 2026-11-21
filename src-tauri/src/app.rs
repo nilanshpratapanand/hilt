@@ -470,6 +470,9 @@ pub async fn remove_game(st: State<'_, AppState>, id: String) -> Res<()> {
     if state.is_installed(framework::REFRAMEWORK_ID) {
         return Err("Hilt installed REFramework in this game. Remove it under Game status first, so the folder is left as it was.".into());
     }
+    if state.is_installed(framework::BEPINEX_ID) {
+        return Err("Hilt installed BepInEx in this game. Remove it under Game status first, so the folder is left as it was.".into());
+    }
     if state.is_installed(reshade::RESHADE_ID) {
         return Err("Hilt installed ReShade in this game. Remove it on the Looks tab first, so the folder is left as it was.".into());
     }
@@ -526,7 +529,11 @@ fn framework_record(st: &AppState, id: &str) -> PathBuf {
 /// before the game's first start creates REFramework's own folder.
 fn frameworks_of(st: &AppState, g: &GameProfile) -> Frameworks {
     let mut fw = games::frameworks(&g.dir);
-    let by_hilt = DeployState::load(&st.state_path(&g.id)).map(|s| s.is_installed(framework::REFRAMEWORK_ID)).unwrap_or(false);
+    let state = DeployState::load(&st.state_path(&g.id)).ok();
+    if fw.bepinex && state.as_ref().is_some_and(|s| s.is_installed(framework::BEPINEX_ID)) {
+        fw.hilt_bepinex = Some(framework::BEPINEX_VERSION.to_string());
+    }
+    let by_hilt = state.is_some_and(|s| s.is_installed(framework::REFRAMEWORK_ID));
     if by_hilt && g.dir.join("dinput8.dll").is_file() {
         fw.reframework = true;
         fw.hilt_reframework = std::fs::read(framework_record(st, &g.id))
@@ -543,11 +550,13 @@ fn frameworks_of(st: &AppState, g: &GameProfile) -> Frameworks {
 #[tauri::command]
 pub async fn framework_install(st: State<'_, AppState>, id: String, zip: Option<String>) -> Res<GameView> {
     let g = st.game(&id)?;
-    if detect::engine_of(&g.dir) != detect::Engine::ReEngine {
-        return Err("REFramework is only for RE Engine games.".into());
-    }
     if is_running(&g.exe) {
         return Err("Close the game first.".into());
+    }
+    match detect::engine_of(&g.dir) {
+        detect::Engine::ReEngine => {}
+        detect::Engine::UnityMono => return install_bepinex(&st, &g, zip).await,
+        _ => return Err("Hilt can set up REFramework for RE Engine games and BepInEx for Unity (Mono) games. This game is neither.".into()),
     }
     let cache = st.data_dir.join("downloads");
     let work = st.game_data(&id).join("framework");
@@ -586,10 +595,46 @@ pub async fn framework_remove(st: State<'_, AppState>, id: String) -> Res<GameVi
     let state_path = st.state_path(&id);
     let mut state = DeployState::load(&state_path).map_err(err)?;
     let backups = st.backups(&id);
-    framework::uninstall(&Deployer { game_dir: &g.dir, backup_root: &backups }, &mut state).map_err(err)?;
+    let dep = Deployer { game_dir: &g.dir, backup_root: &backups };
+    if state.is_installed(framework::BEPINEX_ID) {
+        // The cheats plugin can't run without BepInEx: take it out too, switched off.
+        if crate::cheats::entry(&g.dir, g.known_id.as_deref()).is_some_and(|(_, e)| e.framework == "BepInEx") {
+            let _ = crate::cheats::all_off(&g.dir, g.known_id.as_deref());
+            crate::cheats::uninstall(&g.dir, g.known_id.as_deref())?;
+        }
+        framework::uninstall_bepinex(&dep, &mut state).map_err(err)?;
+        state.save(&state_path).map_err(err)?;
+        return build_game_view(&st, &g);
+    }
+    framework::uninstall(&dep, &mut state).map_err(err)?;
     state.save(&state_path).map_err(err)?;
     let _ = std::fs::remove_file(framework_record(&st, &id));
     build_game_view(&st, &g)
+}
+
+/// BepInEx 5 for a Unity (Mono) game: the pinned, hash-checked build (or a zip the user picked,
+/// checked for BepInEx's files), installed through the Deployer so every file is tracked and
+/// can be taken out again.
+async fn install_bepinex(st: &AppState, g: &GameProfile, zip: Option<String>) -> Res<GameView> {
+    if !detect::anti_cheat_of(&g.dir).is_empty() {
+        return Err("This game ships anti-cheat, so Hilt won't add BepInEx to it.".into());
+    }
+    let cache = st.data_dir.join("downloads");
+    let zip = tauri::async_runtime::spawn_blocking(move || -> Res<PathBuf> {
+        match zip {
+            Some(z) => Ok(PathBuf::from(z)),
+            None => crate::framework_dl::bepinex(&cache),
+        }
+    })
+    .await
+    .map_err(err)??;
+    let items = framework::extract_bepinex(&zip, &st.game_data(&g.id).join("bepinex")).map_err(err)?;
+    let state_path = st.state_path(&g.id);
+    let mut state = DeployState::load(&state_path).map_err(err)?;
+    let backups = st.backups(&g.id);
+    framework::install_bepinex(&Deployer { game_dir: &g.dir, backup_root: &backups }, &mut state, &items).map_err(err)?;
+    state.save(&state_path).map_err(err)?;
+    build_game_view(st, g)
 }
 
 #[tauri::command]
@@ -923,9 +968,19 @@ pub async fn reshade_remove(st: State<'_, AppState>, id: String) -> Res<ReshadeV
 
 // ---------- cheats ----------
 
+/// Whether the framework this game's cheats run in is present.
+fn framework_ready(fw: &Frameworks, engine: &hilt_core::catalog::Engine) -> bool {
+    match engine.framework.as_str() {
+        "REFramework" => fw.reframework,
+        "BepInEx" => fw.bepinex,
+        _ => true,
+    }
+}
+
 fn cheat_view(st: &AppState, g: &GameProfile) -> crate::cheats::CheatState {
     let fw = frameworks_of(st, g);
-    crate::cheats::state(&g.dir, g.known_id.as_deref(), fw.reframework)
+    let ready = crate::cheats::entry(&g.dir, g.known_id.as_deref()).is_some_and(|(_, e)| framework_ready(&fw, e));
+    crate::cheats::state(&g.dir, g.known_id.as_deref(), ready)
 }
 
 #[tauri::command]
@@ -941,8 +996,8 @@ pub async fn install_cheats(st: State<'_, AppState>, id: String) -> Res<crate::c
         return Err("Hilt has no cheats for this game yet.".into());
     };
     let fw = frameworks_of(&st, &g);
-    if engine.id == "re-engine" && !fw.reframework {
-        return Err("Cheats need REFramework (dinput8.dll) in the game folder.".into());
+    if !framework_ready(&fw, engine) {
+        return Err(format!("Cheats for this game run inside {}. Install it first.", engine.framework));
     }
     crate::cheats::install(&g.dir, g.known_id.as_deref())?;
     Ok(cheat_view(&st, &g))
