@@ -2,6 +2,7 @@
 //! 1. files in the game folder (steam_appid.txt, emulator ini files),
 //! 2. Steam's app details for that id (official name),
 //! 3. Steam's store search by the name in Hilt (when the folder has no id).
+//!
 //! The result is cached per game, so the network is only asked once a month.
 
 use hilt_core::trainers::normalize;

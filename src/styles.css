@@ -366,24 +366,11 @@ input { font: inherit; color: inherit; }
 
 /* Trainer (FLiNG) */
 .loading { gap: 10px; }
-.trainer-head { display: flex; align-items: center; gap: 12px; padding: 16px 18px; margin: 0 0 14px; border-radius: var(--r-card); background: var(--panel); border: 1px solid var(--line); }
 .trainer-title { font-weight: 800; font-size: 17px; }
 .trainer-sub { color: var(--muted); font-size: 13px; margin-top: 3px; overflow-wrap: anywhere; }
 .row-name.wide { max-width: none; flex: 1 1 auto; }
 .empty-state { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; padding: 56px 20px; color: var(--muted); border: 1px dashed var(--line); border-radius: var(--r-card); }
 .empty-state .t { color: var(--text); font-weight: 700; font-size: 16px; }
 .empty-state .s { max-width: 440px; font-size: 13.5px; }
-.tr-picker { display: flex; flex-direction: column; gap: 10px; width: min(460px, 100%); margin-top: 6px; text-align: left; }
-.tr-input { width: 100%; height: 40px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.04); color: var(--text); font: inherit; outline: none; }
-.tr-input:focus { border-color: rgba(200, 240, 49, 0.5); }
-.tr-results { display: flex; flex-direction: column; gap: 4px; max-height: 300px; overflow: auto; }
-.tr-result { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 10px; color: var(--text); text-align: left; font-weight: 600; }
-.tr-result:hover { background: rgba(255, 255, 255, 0.06); color: var(--accent); }
-.tr-hint { color: var(--muted); font-size: 13px; padding: 4px 2px; }
-.tr-change { margin: 0 0 14px; }
-.more-head { display: flex; align-items: center; gap: 10px; margin: 22px 2px 12px; font-weight: 800; font-size: 17px; }
-.more-head .hint { color: var(--muted); font-weight: 600; font-size: 13px; }
 .status-line { display: inline-flex; align-items: center; gap: 10px; padding: 9px 16px; border-radius: 999px; background: rgba(125, 220, 111, 0.1); color: var(--good); font-weight: 700; font-size: 14px; margin: 0 0 14px; }
-.credit { color: var(--muted); font-size: 12px; margin: 0; }
-.credit a { color: var(--muted); text-decoration: underline; }
 .banner.ok { background: rgba(125, 220, 111, 0.08); border-color: rgba(125, 220, 111, 0.25); color: var(--good); }

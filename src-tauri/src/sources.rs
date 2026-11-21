@@ -11,16 +11,14 @@ pub fn steam_roots() -> Vec<PathBuf> {
     {
         use winreg::RegKey;
         use winreg::enums::*;
-        if let Ok(k) = RegKey::predef(HKEY_CURRENT_USER).open_subkey("Software\\Valve\\Steam") {
-            if let Ok(p) = k.get_value::<String, _>("SteamPath") {
+        if let Ok(k) = RegKey::predef(HKEY_CURRENT_USER).open_subkey("Software\\Valve\\Steam")
+            && let Ok(p) = k.get_value::<String, _>("SteamPath") {
                 out.push(PathBuf::from(p));
             }
-        }
-        if let Ok(k) = RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey("SOFTWARE\\WOW6432Node\\Valve\\Steam") {
-            if let Ok(p) = k.get_value::<String, _>("InstallPath") {
+        if let Ok(k) = RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey("SOFTWARE\\WOW6432Node\\Valve\\Steam")
+            && let Ok(p) = k.get_value::<String, _>("InstallPath") {
                 out.push(PathBuf::from(p));
             }
-        }
     }
     out.push(PathBuf::from("C:\\Program Files (x86)\\Steam"));
     let mut uniq: Vec<PathBuf> = Vec::new();
@@ -111,11 +109,9 @@ fn game_root_of_exe(exe: &Path) -> PathBuf {
     let lower = |p: &Path| p.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
     if matches!(lower(&dir).as_str(), "win64" | "wingdk" | "win32")
         && dir.parent().map(|p| lower(p) == "binaries").unwrap_or(false)
-    {
-        if let Some(root) = dir.parent().and_then(Path::parent).and_then(Path::parent) {
+        && let Some(root) = dir.parent().and_then(Path::parent).and_then(Path::parent) {
             return root.to_path_buf();
         }
-    }
     dir
 }
 

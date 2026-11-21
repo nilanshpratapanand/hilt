@@ -3,18 +3,11 @@ mod assist_library;
 mod art;
 mod cheats;
 mod framework_dl;
-pub mod host;
 mod identity;
 mod rpg_party;
 mod sources;
-mod trainers;
 
 use tauri::Manager;
-
-/// `hilt.exe --cheats-host <hilt pid>`: the admin cheats host, no window.
-pub fn host_main(parent: u32) {
-    host::run(parent)
-}
 
 pub fn run() {
     tauri::Builder::default()
@@ -59,16 +52,6 @@ pub fn run() {
             app::remove_cheats,
             app::set_cheat,
             app::set_cheat_value,
-            app::trainer_state,
-            app::trainer_download,
-            app::trainer_launch,
-            app::trainer_folder,
-            app::open_trainer_page,
-            app::trainer_search,
-            app::trainer_pick,
-            app::trainer_press,
-            app::trainer_toggle,
-            app::trainer_stop,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Hilt");

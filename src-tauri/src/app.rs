@@ -213,7 +213,7 @@ fn items_for(lib: &Library, m: &LibraryMod, files: &[hilt_core::analyze::Planned
 }
 
 fn build_game_view(st: &AppState, g: &GameProfile) -> Res<GameView> {
-    let fw = frameworks_of(&st, &g);
+    let fw = frameworks_of(st, g);
     let lib = st.library(&g.id);
     let state = DeployState::load(&st.state_path(&g.id)).map_err(err)?;
     let backups = st.backups(&g.id);
@@ -257,11 +257,10 @@ fn build_game_view(st: &AppState, g: &GameProfile) -> Res<GameView> {
                 warnings.push(format!("{} file(s) were changed or deleted outside Hilt. Turn the mod off and on to repair.", changed.len()));
             }
             for f in &files {
-                if let Some(owner) = state.owner(f) {
-                    if owner != m.id {
+                if let Some(owner) = state.owner(f)
+                    && owner != m.id {
                         conflicts.push(format!("{f} (covered by {owner})"));
                     }
-                }
             }
         } else if !needs_option {
             for c in dep.check(&state, &items_for(&lib, &m, &a.files), &vortex_set) {
@@ -384,11 +383,10 @@ pub async fn detect_games(app: AppHandle, st: State<'_, AppState>, rescan: Optio
                 let list = detect::scan(&crate::sources::drives(), &cancel, |p| {
                     let _ = app.emit("detect-progress", ScanProgress { dirs: p.dirs, found: p.found });
                 });
-                if !cancel.load(Ordering::SeqCst) {
-                    if let Ok(bytes) = serde_json::to_vec_pretty(&list) {
+                if !cancel.load(Ordering::SeqCst)
+                    && let Ok(bytes) = serde_json::to_vec_pretty(&list) {
                         let _ = paths::write_atomic(&cache, &bytes);
                     }
-                }
                 list
             }
         };
@@ -491,9 +489,12 @@ fn gone(dir: &Path) -> bool {
     if dir.exists() {
         return false;
     }
-    let root = dir.ancestors().last().unwrap_or(dir);
-    let drive = dir.components().next().map(|c| PathBuf::from(c.as_os_str()).join("\\")).unwrap_or_else(|| root.to_path_buf());
-    drive.exists()
+    // "C:\Games\X" -> "C:\". A path with no drive can't be on a missing drive.
+    let drive: PathBuf = dir
+        .components()
+        .take_while(|c| matches!(c, std::path::Component::Prefix(_) | std::path::Component::RootDir))
+        .collect();
+    drive.as_os_str().is_empty() || drive.exists()
 }
 
 fn prune_missing(st: &AppState) -> Res<()> {
@@ -706,9 +707,9 @@ pub async fn check_install(st: State<'_, AppState>, id: String, mod_id: String) 
         conflicts: conflicts
             .into_iter()
             .map(|c| match c {
-                Conflict::OtherMod { rel, mod_id } => format!("{rel} — from {mod_id}"),
-                Conflict::ExistingFile { rel, vortex: true } => format!("{rel} — managed by Vortex"),
-                Conflict::ExistingFile { rel, .. } => format!("{rel} — already in the game folder"),
+                Conflict::OtherMod { rel, mod_id } => format!("{rel} â€” from {mod_id}"),
+                Conflict::ExistingFile { rel, vortex: true } => format!("{rel} â€” managed by Vortex"),
+                Conflict::ExistingFile { rel, .. } => format!("{rel} â€” already in the game folder"),
             })
             .collect(),
         vortex,
@@ -969,109 +970,6 @@ pub async fn set_cheat(st: State<'_, AppState>, id: String, key: String, on: boo
     Ok(cheat_view(&st, &g))
 }
 
-// ---------- FLiNG trainers ----------
-
-/// Runs network work off the UI thread.
-async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Res<T> {
-    tauri::async_runtime::spawn_blocking(f).await.map_err(err)
-}
-
-#[tauri::command]
-pub async fn trainer_state(st: State<'_, AppState>, id: String, refresh: Option<bool>) -> Res<crate::trainers::TrainerView> {
-    let g = st.game(&id)?;
-    let data = st.data_dir.clone();
-    let cache = identity_cache(&st, &g);
-    blocking(move || crate::trainers::view(&data, &g.id, &game_names(&cache, &g), &g.dir, refresh.unwrap_or(false))).await
-}
-
-#[tauri::command]
-pub async fn trainer_download(st: State<'_, AppState>, id: String) -> Res<crate::trainers::TrainerView> {
-    let g = st.game(&id)?;
-    let data = st.data_dir.clone();
-    let cache = identity_cache(&st, &g);
-    blocking(move || crate::trainers::download(&data, &g.id, &game_names(&cache, &g), &g.dir)).await?
-}
-
-#[tauri::command]
-pub async fn trainer_launch(st: State<'_, AppState>, id: String) -> Res<()> {
-    let g = st.game(&id)?;
-    let data = st.data_dir.clone();
-    let cache = identity_cache(&st, &g);
-    blocking(move || crate::trainers::launch(&data, &g.id, &game_names(&cache, &g), &g.dir)).await?
-}
-
-#[tauri::command]
-pub async fn trainer_folder(st: State<'_, AppState>, id: String) -> Res<()> {
-    let g = st.game(&id)?;
-    let data = st.data_dir.clone();
-    let cache = identity_cache(&st, &g);
-    let dir = blocking(move || crate::trainers::folder(&data, &g.id, &game_names(&cache, &g), &g.dir)).await?;
-    match dir.filter(|d| d.is_dir()) {
-        Some(d) => open_in_explorer(&d),
-        None => Err("Nothing downloaded yet.".into()),
-    }
-}
-
-#[tauri::command]
-pub async fn open_trainer_page(url: String) -> Res<()> {
-    if !hilt_core::trainers::is_page_url(&url) {
-        return Err("Unknown trainer page.".into());
-    }
-    let mut cmd = Command::new("explorer");
-    cmd.arg(url).spawn().map_err(err)?;
-    Ok(())
-}
-
-#[cfg(test)]
-mod prune_tests {
-    use super::gone;
-    #[test]
-    fn deleted_folder_is_gone_but_missing_drive_is_not() {
-        let d = tempfile::tempdir().unwrap();
-        assert!(!gone(d.path()));
-        assert!(gone(&d.path().join("deleted game")));
-        if cfg!(windows) {
-            assert!(!gone(std::path::Path::new("Q:\\Games\\Unplugged")) || std::path::Path::new("Q:\\").exists());
-        }
-    }
-}
-
-#[tauri::command]
-pub async fn trainer_search(st: State<'_, AppState>, query: String) -> Res<Vec<hilt_core::trainers::IndexEntry>> {
-    let data = st.data_dir.clone();
-    blocking(move || crate::trainers::search(&data, &query)).await?
-}
-
-#[tauri::command]
-pub async fn trainer_pick(st: State<'_, AppState>, id: String, page: Option<String>) -> Res<crate::trainers::TrainerView> {
-    let g = st.game(&id)?;
-    let data = st.data_dir.clone();
-    let cache = identity_cache(&st, &g);
-    blocking(move || {
-        crate::trainers::pick(&data, &g.id, page)?;
-        Ok(crate::trainers::view(&data, &g.id, &game_names(&cache, &g), &g.dir, false))
-    })
-    .await?
-}
-
-#[tauri::command]
-pub async fn trainer_stop(st: State<'_, AppState>, id: String) -> Res<()> {
-    let g = st.game(&id)?;
-    let data = st.data_dir.clone();
-    let cache = identity_cache(&st, &g);
-    blocking(move || crate::trainers::stop(&data, &g.id, &game_names(&cache, &g), &g.dir)).await?
-}
-
-#[tauri::command]
-pub async fn trainer_toggle(index: usize, on: bool) -> Res<bool> {
-    blocking(move || crate::trainers::toggle(index, on)).await?
-}
-
-#[tauri::command]
-pub async fn trainer_press(key: String) -> Res<()> {
-    blocking(move || crate::trainers::press(&key)).await?
-}
-
 // ---------- game identity ----------
 
 /// A game still called by its folder name ("DIDE") takes its official name once known.
@@ -1094,14 +992,16 @@ fn identity_cache(st: &AppState, g: &GameProfile) -> (PathBuf, Option<u32>) {
     (st.game_data(&g.id).join("identity.json"), steam_app_id(g))
 }
 
-/// Names to look the game up by: what Hilt calls it, then its official Steam name.
-fn game_names(cache: &(PathBuf, Option<u32>), g: &GameProfile) -> Vec<String> {
-    let id = crate::identity::resolve(&cache.0, &g.name, cache.1);
-    let mut v = vec![g.name.clone()];
-    if let Some(n) = id.name
-        && !v.contains(&n)
-    {
-        v.push(n);
+#[cfg(test)]
+mod prune_tests {
+    use super::gone;
+    #[test]
+    fn deleted_folder_is_gone_but_missing_drive_is_not() {
+        let d = tempfile::tempdir().unwrap();
+        assert!(!gone(d.path()));
+        assert!(gone(&d.path().join("deleted game")));
+        if cfg!(windows) {
+            assert!(!gone(std::path::Path::new("Q:\\Games\\Unplugged")) || std::path::Path::new("Q:\\").exists());
+        }
     }
-    v
 }
