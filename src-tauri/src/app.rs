@@ -316,6 +316,7 @@ fn build_game_view(st: &AppState, g: &GameProfile) -> Res<GameView> {
 
 #[tauri::command]
 pub async fn overview(st: State<'_, AppState>) -> Res<Overview> {
+    prune_missing(&st)?;
     let s = st.settings.lock().unwrap().clone();
     let games = s
         .games
@@ -484,6 +485,32 @@ pub async fn remove_game(st: State<'_, AppState>, id: String) -> Res<()> {
     st.save(&copy)
 }
 
+/// A game whose folder was deleted (or uninstalled) is dropped from the library. A game on a
+/// drive that isn't there right now (unplugged USB disk) is kept, so it comes back with the drive.
+fn gone(dir: &Path) -> bool {
+    if dir.exists() {
+        return false;
+    }
+    let root = dir.ancestors().last().unwrap_or(dir);
+    let drive = dir.components().next().map(|c| PathBuf::from(c.as_os_str()).join("\\")).unwrap_or_else(|| root.to_path_buf());
+    drive.exists()
+}
+
+fn prune_missing(st: &AppState) -> Res<()> {
+    let mut s = st.settings.lock().unwrap();
+    let before = s.games.len();
+    s.games.retain(|g| !gone(&g.dir));
+    if s.games.len() == before {
+        return Ok(());
+    }
+    if s.selected.as_ref().is_some_and(|id| !s.games.iter().any(|g| &g.id == id)) {
+        s.selected = s.games.first().map(|g| g.id.clone());
+    }
+    let copy = s.clone();
+    drop(s);
+    st.save(&copy)
+}
+
 /// Mods the user turned on. Frameworks Hilt installed (ids starting with `_`) don't count.
 fn user_mods(s: &DeployState) -> usize {
     s.mods.keys().filter(|k| !k.starts_with('_')).count()
@@ -592,7 +619,13 @@ fn steam_app_id(g: &GameProfile) -> Option<u32> {
 pub async fn game_art(st: State<'_, AppState>, id: String) -> Res<Art> {
     let g = st.game(&id)?;
     let (w, l) = games::local_art(&g.dir);
-    let steam = match steam_app_id(&g) {
+    let cache = identity_cache(&st, &g);
+    let g2 = g.clone();
+    let ident = tauri::async_runtime::spawn_blocking(move || crate::identity::resolve(&cache.0, &g2.name, cache.1)).await.ok();
+    if let Some(official) = ident.as_ref().and_then(|i| i.name.clone()) {
+        rename_folder_named(&st, &g, &official);
+    }
+    let steam = match steam_app_id(&g).or(ident.and_then(|i| i.app_id)) {
         Some(app) => {
             let data = st.data_dir.clone();
             tauri::async_runtime::spawn_blocking(move || crate::art::ensure(&data, app)).await.ok()
@@ -934,4 +967,128 @@ pub async fn set_cheat(st: State<'_, AppState>, id: String, key: String, on: boo
     let g = st.game(&id)?;
     crate::cheats::set(&g.dir, g.known_id.as_deref(), &key, on)?;
     Ok(cheat_view(&st, &g))
+}
+
+// ---------- FLiNG trainers ----------
+
+/// Runs network work off the UI thread.
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Res<T> {
+    tauri::async_runtime::spawn_blocking(f).await.map_err(err)
+}
+
+#[tauri::command]
+pub async fn trainer_state(st: State<'_, AppState>, id: String, refresh: Option<bool>) -> Res<crate::trainers::TrainerView> {
+    let g = st.game(&id)?;
+    let data = st.data_dir.clone();
+    let cache = identity_cache(&st, &g);
+    blocking(move || crate::trainers::view(&data, &g.id, &game_names(&cache, &g), &g.dir, refresh.unwrap_or(false))).await
+}
+
+#[tauri::command]
+pub async fn trainer_download(st: State<'_, AppState>, id: String) -> Res<crate::trainers::TrainerView> {
+    let g = st.game(&id)?;
+    let data = st.data_dir.clone();
+    let cache = identity_cache(&st, &g);
+    blocking(move || crate::trainers::download(&data, &g.id, &game_names(&cache, &g), &g.dir)).await?
+}
+
+#[tauri::command]
+pub async fn trainer_launch(st: State<'_, AppState>, id: String) -> Res<()> {
+    let g = st.game(&id)?;
+    let data = st.data_dir.clone();
+    let cache = identity_cache(&st, &g);
+    blocking(move || crate::trainers::launch(&data, &g.id, &game_names(&cache, &g), &g.dir)).await?
+}
+
+#[tauri::command]
+pub async fn trainer_folder(st: State<'_, AppState>, id: String) -> Res<()> {
+    let g = st.game(&id)?;
+    let data = st.data_dir.clone();
+    let cache = identity_cache(&st, &g);
+    let dir = blocking(move || crate::trainers::folder(&data, &g.id, &game_names(&cache, &g), &g.dir)).await?;
+    match dir.filter(|d| d.is_dir()) {
+        Some(d) => open_in_explorer(&d),
+        None => Err("Nothing downloaded yet.".into()),
+    }
+}
+
+#[tauri::command]
+pub async fn open_trainer_page(url: String) -> Res<()> {
+    if !hilt_core::trainers::is_page_url(&url) {
+        return Err("Unknown trainer page.".into());
+    }
+    let mut cmd = Command::new("explorer");
+    cmd.arg(url).spawn().map_err(err)?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod prune_tests {
+    use super::gone;
+    #[test]
+    fn deleted_folder_is_gone_but_missing_drive_is_not() {
+        let d = tempfile::tempdir().unwrap();
+        assert!(!gone(d.path()));
+        assert!(gone(&d.path().join("deleted game")));
+        if cfg!(windows) {
+            assert!(!gone(std::path::Path::new("Q:\\Games\\Unplugged")) || std::path::Path::new("Q:\\").exists());
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn trainer_search(st: State<'_, AppState>, query: String) -> Res<Vec<hilt_core::trainers::IndexEntry>> {
+    let data = st.data_dir.clone();
+    blocking(move || crate::trainers::search(&data, &query)).await?
+}
+
+#[tauri::command]
+pub async fn trainer_pick(st: State<'_, AppState>, id: String, page: Option<String>) -> Res<crate::trainers::TrainerView> {
+    let g = st.game(&id)?;
+    let data = st.data_dir.clone();
+    let cache = identity_cache(&st, &g);
+    blocking(move || {
+        crate::trainers::pick(&data, &g.id, page)?;
+        Ok(crate::trainers::view(&data, &g.id, &game_names(&cache, &g), &g.dir, false))
+    })
+    .await?
+}
+
+#[tauri::command]
+pub async fn trainer_press(key: String) -> Res<()> {
+    blocking(move || crate::trainers::press(&key)).await?
+}
+
+// ---------- game identity ----------
+
+/// A game still called by its folder name ("DIDE") takes its official name once known.
+/// Names the user typed or picked are left alone.
+fn rename_folder_named(st: &AppState, g: &GameProfile, official: &str) {
+    let folder = g.dir.file_name().map(|f| f.to_string_lossy().to_lowercase());
+    if folder.as_deref() != Some(&g.name.to_lowercase()) || g.name == official {
+        return;
+    }
+    let mut s = st.settings.lock().unwrap();
+    if let Some(x) = s.games.iter_mut().find(|x| x.id == g.id) {
+        x.name = official.to_string();
+    }
+    let copy = s.clone();
+    drop(s);
+    let _ = st.save(&copy);
+}
+
+fn identity_cache(st: &AppState, g: &GameProfile) -> (PathBuf, Option<u32>) {
+    (st.game_data(&g.id).join("identity.json"), steam_app_id(g))
+}
+
+/// Names to look the game up by: what Hilt calls it, then its official Steam name.
+fn game_names(cache: &(PathBuf, Option<u32>), g: &GameProfile) -> Vec<String> {
+    let id = crate::identity::resolve(&cache.0, &g.name, cache.1);
+    let mut v = vec![g.name.clone()];
+    if let Some(n) = id.name
+        && !v.contains(&n)
+    {
+        v.push(n);
+    }
+    v
 }

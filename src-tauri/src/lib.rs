@@ -3,8 +3,10 @@ mod assist_library;
 mod art;
 mod cheats;
 mod framework_dl;
+mod identity;
 mod rpg_party;
 mod sources;
+mod trainers;
 
 use tauri::Manager;
 
@@ -51,6 +53,14 @@ pub fn run() {
             app::remove_cheats,
             app::set_cheat,
             app::set_cheat_value,
+            app::trainer_state,
+            app::trainer_download,
+            app::trainer_launch,
+            app::trainer_folder,
+            app::open_trainer_page,
+            app::trainer_search,
+            app::trainer_pick,
+            app::trainer_press,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Hilt");

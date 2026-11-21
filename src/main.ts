@@ -5,7 +5,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { listen } from '@tauri-apps/api/event';
 import { open } from '@tauri-apps/plugin-dialog';
-import { api, type Art, type CheatRow, type CheatState, type Detected, type DetectSource, type Engine, type FoundArchive, type GameView, type Group, type ModView, type Overview, type ReshadeView } from './api';
+import { api, type Art, type CheatRow, type CheatState, type Detected, type DetectSource, type Engine, type FoundArchive, type GameView, type Group, type ModView, type Overview, type ReshadeView, type TrainerView, type TrainerEntry } from './api';
 import { icon, mark, type IconName } from './icons';
 
 // ---------------- state ----------------
@@ -27,6 +27,13 @@ const S = {
   collapsed: new Set<string>(),
   busy: new Set<string>(),
   tab: 'mods' as 'mods' | 'cheats' | 'looks',
+  trainer: null as TrainerView | null,
+  trainerFor: null as string | null,
+  pickedTab: false,
+  trainerPicker: false,
+  trainerOn: new Set<string>(),
+  trainerQuery: '',
+  trainerResults: [] as TrainerEntry[],
   looks: null as ReshadeView | null,
   cheats: null as CheatState | null,
   cheatsFor: null as string | null,
@@ -144,6 +151,22 @@ async function go(p: Page, push = true) {
   }
 }
 
+async function loadTrainer(id: string, refresh: boolean) {
+  S.busy.add('trainer');
+  try {
+    const t = await api.trainerState(id, refresh);
+    if (S.trainerFor !== id) return;
+    S.trainer = t;
+    // No built-in cheats but FLiNG has a trainer: show it first.
+    if (!S.pickedTab && S.tab === 'mods' && t.found) S.tab = 'cheats';
+  } catch (e) {
+    if (S.trainerFor === id) S.trainer = { blocked: null, found: false, title: null, page: null, options: [], latest: null, installed: null, update: false, offline: false, error: errText(e), picked: false, running: false };
+  } finally {
+    S.busy.delete('trainer');
+  }
+  if (S.page.kind === 'game' && S.view?.id === id) render();
+}
+
 async function loadOverview() {
   S.overview = await api.overview();
 }
@@ -163,6 +186,16 @@ async function loadGame(id: string) {
       // First time on this game: open the Cheats tab if this game has cheats.
       S.tab = cheats?.supported ? 'cheats' : 'mods';
       S.cheatsFor = id;
+      S.pickedTab = false;
+    }
+    if (S.trainerFor !== id) {
+      S.trainerFor = id;
+      S.trainer = null;
+      S.trainerPicker = false;
+      S.trainerOn = new Set();
+      S.trainerQuery = '';
+      S.trainerResults = [];
+      loadTrainer(id, false);
     }
     S.cheats = cheats;
     if (!S.art[id]) S.art[id] = await api.gameArt(id).catch(() => ({ wallpaper: null, logo: null, cover: null, header: null }));
@@ -221,7 +254,7 @@ function renderSidebar() {
           <span class="side-game-name" title="${h(g.name)}">${h(g.name)}</span>
           <button class="icon-btn round sm" data-action="game-menu" title="More">${icon('dots', 18)}</button>
         </div>
-        ${S.cheats?.supported ? `<button class="side-item ${S.tab === 'cheats' ? 'active' : ''}" data-action="tab" data-tab="cheats">${icon('zap', 19)}<span>Cheats</span>${cheatsOnCount() ? `<span class="count on">${cheatsOnCount()} on</span>` : ''}</button>` : ''}
+        ${hasCheats() ? `<button class="side-item ${S.tab === 'cheats' ? 'active' : ''}" data-action="tab" data-tab="cheats">${icon('zap', 19)}<span>Cheats</span>${allOn() ? `<span class="count on">${allOn()} on</span>` : `<span class="count">${cheatCount()}</span>`}</button>` : ''}
         <button class="side-item ${S.tab === 'mods' ? 'active' : ''}" data-action="tab" data-tab="mods">${icon('sliders', 19)}<span>Mods</span><span class="count">${S.view?.mods.length ?? g.mods}</span></button>
         <button class="side-item ${S.tab === 'looks' ? 'active' : ''}" data-action="tab" data-tab="looks">${icon('sparkles', 19)}<span>Looks</span>${S.looks?.presets.length ? `<span class="count">${S.looks.presets.length}</span>` : ''}</button>
         <button class="side-item" data-action="open-game-folder">${icon('folderOpen', 19)}<span>Game folder</span>${icon('external', 14, 'trail')}</button>
@@ -449,11 +482,11 @@ function renderGame() {
       <div class="col-main">${
         S.tab === 'looks'
           ? renderLooks(S.looks)
-          : S.tab === 'cheats' && S.cheats?.supported
-            ? `<div id="cheat-panel">${renderCheats(S.cheats)}</div>`
+          : S.tab === 'cheats' && hasCheats()
+            ? `${S.cheats?.supported ? `<div id="cheat-panel">${renderCheats(S.cheats)}</div>` : ''}${trainerBlock()}`
             : fluffyBanner + sections + empty
       }</div>
-      <div class="col-side">${S.tab === 'looks' ? looksCard(S.looks) : ''}${statusCard(v)}${S.tab === 'cheats' && S.cheats?.supported ? cheatInfoCard(S.cheats) : S.tab === 'mods' ? detailCard(sel) : ''}</div>
+      <div class="col-side">${S.tab === 'looks' ? looksCard(S.looks) : ''}${S.tab === 'cheats' ? trainerCard(S.trainer) : ''}${statusCard(v)}${S.tab === 'cheats' && S.cheats?.supported ? cheatInfoCard(S.cheats) : S.tab === 'mods' ? detailCard(sel) : ''}</div>
     </div>
   </section>`;
 }
@@ -700,6 +733,193 @@ document.addEventListener('input', (e) => {
   const label = box.querySelector('.slider-val');
   if (label) label.textContent = `${num(Number(input.value))}${c?.args?.unit ?? ''}`;
 });
+
+// ---------------- render: downloaded cheats ----------------
+
+function hasCheats(): boolean {
+  return !!S.cheats?.supported || !!S.trainer?.found || (!!S.trainer && !S.trainer.blocked && !S.cheats?.supported);
+}
+function cheatCount(): number {
+  return (S.cheats?.supported ? S.cheats.cheats.length : 0) + (S.trainer?.found ? S.trainer.options.length : 0);
+}
+function allOn(): number {
+  return cheatsOnCount() + S.trainerOn.size;
+}
+
+/** Downloaded cheats inside the one Cheats window. With Hilt's own cheats above, only shown when found. */
+function trainerBlock(): string {
+  const t = S.trainer;
+  if (S.cheats?.supported) {
+    if (!t) return `<div class="note">${icon('spinner', 16, 'spin')}<span>Looking for more cheats…</span></div>`;
+    if (!t.found) return S.trainerPicker ? `<div class="card tr-change"><div class="card-head">${icon('search', 18)}<span>Pick the right game</span></div>${trainerPicker()}</div>` : '';
+    return `<div class="more-head">${icon('zap', 18)}<span>More cheats</span><span class="hint">${t.options.length} more for this game</span></div>${renderTrainer(t)}`;
+  }
+  return renderTrainer(t);
+}
+
+/** "Resident.Evil.4.v1.0-v20260203.Plus.36.Trainer-FLiNG" -> "v1.0-v20260203" */
+function trainerVersion(release: string): string {
+  const m = release.match(/[.\s]v?(\d[\w.\-]*?)\.(?:Plus|\+)/i) ?? release.match(/(v\d[\w.\-]*)/i);
+  return m ? (m[1].startsWith('v') ? m[1] : 'v' + m[1]) : 'latest';
+}
+
+function trainerBanner(t: TrainerView): string {
+  const busy = S.busy.has('trainer');
+  const spin = (name: IconName) => icon(busy ? 'spinner' : name, 16, busy ? 'spin' : '');
+  if (!t.installed) {
+    return `<div class="banner">${icon('download', 20)}<div class="grow"><b>${t.options.length} cheats ready for this game.</b>
+      <div class="s">Hilt downloads the cheats program once${t.latest ? ` (${h(t.latest.size)})` : ''}, then you turn cheats on here or with the keys shown.</div></div>
+      <button class="pill primary sm" data-action="tr-download" ${busy ? 'disabled' : ''}>${spin('download')}Get cheats</button></div>`;
+  }
+  if (!t.running) {
+    return `<div class="banner">${icon('play', 20)}<div class="grow"><b>Start the game, then start cheats.</b>
+      <div class="s">Windows may ask for admin rights. Once cheats are running, the switches below work in game.</div></div>
+      ${t.update ? `<button class="pill ghost sm" data-action="tr-download" ${busy ? 'disabled' : ''}>${spin('download')}Update</button>` : ''}
+      <button class="pill primary sm" data-action="tr-launch" ${busy ? 'disabled' : ''}>${icon('play', 16)}Start cheats</button></div>`;
+  }
+  return `<div class="status-line on">${icon('ok', 16)}<span>Cheats are running. Flip a switch here or press its key in game.</span></div>`;
+}
+
+function trainerRow(t: TrainerView, o: TrainerView['options'][number]): string {
+  const on = S.trainerOn.has(o.key);
+  const off = !t.running || S.busy.has('tr:' + o.key);
+  return `<div class="row ${on ? 'is-on' : ''}">
+    <span class="row-bolt">${icon('zap', 16)}</span>
+    <span class="row-name wide">${h(o.name)}</span>
+    ${o.help ? `<span class="row-info" title="${h(o.help)}">${icon('info', 15)}</span>` : ''}
+    <span class="grow"></span>
+    ${seg(on, `data-trkey="${h(o.key)}"`, S.busy.has('tr:' + o.key), off)}
+    <span class="chip key">${h(o.key)}</span>
+  </div>`;
+}
+
+function renderTrainer(t: TrainerView | null): string {
+  if (!t) return `<div class="loading">${icon('spinner', 24, 'spin')}<span>Looking for cheats…</span></div>`;
+  if (t.blocked) return `<div class="banner warn">${icon('warn', 20)}<div class="grow"><b>No cheats for this game.</b><div class="s">${h(t.blocked)}</div></div></div>`;
+  if (!t.found) {
+    return `<div class="empty-state">${icon('zap', 28)}<div class="t">${t.error ? 'Couldn’t check for cheats' : 'No cheats found for this name yet'}</div>
+      <div class="s">${t.error ? h(t.error) : 'If the game is listed under another name, search for it below.'}</div>
+      ${t.error ? `<button class="pill ghost sm" data-action="tr-refresh">${icon('refresh', 15)}Check again</button>` : trainerPicker()}</div>`;
+  }
+  const groups = new Map<string, TrainerView['options']>();
+  for (const o of t.options) groups.set(o.category || 'Other', [...(groups.get(o.category || 'Other') ?? []), o]);
+  const order = ['Player', 'Weapons', 'Inventory', 'Enemies', 'Game', 'Modes', 'Other'];
+  const sections = [...groups]
+    .sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0]))
+    .map(([cat, list]) => `<div class="section">
+      <div class="section-head static">${icon('zap', 17)}<span class="t">${h(cat)}</span><span class="grow"></span><span class="n">${list.filter((o) => S.trainerOn.has(o.key)).length}/${list.length} on</span></div>
+      <div class="rows">${list.map((o) => trainerRow(t, o)).join('')}</div>
+    </div>`)
+    .join('');
+  const picker = S.trainerPicker ? `<div class="card tr-change"><div class="card-head">${icon('search', 18)}<span>Pick the right game</span></div>${trainerPicker()}</div>` : '';
+  return `${picker}${trainerBanner(t)}${t.error ? `<div class="note warn">${icon('warn', 16)}<span>${h(t.error)}</span></div>` : ''}${sections}
+    <div class="note">${icon('info', 16)}<span>Switches here press the same keys as the keyboard. Options that set a number use the value in the cheats window.</span></div>`;
+}
+
+function trainerResults(): string {
+  if (!S.trainerQuery.trim()) return '<div class="tr-hint">Type part of the game’s name.</div>';
+  if (!S.trainerResults.length) return '<div class="tr-hint">No game with that name.</div>';
+  return S.trainerResults
+    .map((e) => `<button class="tr-result" data-action="tr-pick" data-page="${h(e.page)}">${icon('zap', 15)}<span>${h(e.title)}</span></button>`)
+    .join('');
+}
+
+function trainerPicker(): string {
+  return `<div class="tr-picker">
+    <input id="tr-q" class="tr-input" placeholder="Search games with cheats" value="${h(S.trainerQuery)}" autocomplete="off" spellcheck="false" />
+    <div id="tr-results" class="tr-results">${trainerResults()}</div>
+  </div>`;
+}
+
+let trainerTimer = 0;
+async function searchTrainers(q: string) {
+  S.trainerQuery = q;
+  clearTimeout(trainerTimer);
+  trainerTimer = window.setTimeout(async () => {
+    try {
+      S.trainerResults = q.trim() ? await api.trainerSearch(q) : [];
+    } catch (e) {
+      S.trainerResults = [];
+      toast(errText(e), 'error');
+    }
+    const box = document.getElementById('tr-results');
+    if (box && S.trainerQuery === q) box.innerHTML = trainerResults();
+  }, 180);
+}
+
+async function pickTrainer(page: string | null) {
+  const v = S.view;
+  if (!v) return;
+  try {
+    S.trainer = await api.trainerPick(v.id, page);
+    S.trainerPicker = false;
+    toast(page ? 'Cheats set for this game.' : 'Back to matching by name.');
+  } catch (e) {
+    toast(errText(e), 'error');
+  }
+  render();
+}
+
+function trainerCard(t: TrainerView | null): string {
+  if (!t?.found) return '';
+  const i = t.installed;
+  return `<div class="card">
+    <div class="card-head">${icon('zap', 18)}<span>Cheats</span></div>
+    <div class="card-group">
+      ${statusRow('Status', !i ? 'Not downloaded' : t.running ? 'Running' : 'Ready', i ? true : null)}
+      ${statusRow('Version', i ? h(trainerVersion(i.release)) : t.latest ? h(trainerVersion(t.latest.name)) : '—', null)}
+      ${t.latest ? statusRow('Updated', `${h(t.latest.date.slice(0, 10))}${t.update ? ' · new version' : ''}`, t.update ? false : null) : ''}
+      ${statusRow('Options', String(t.options.length), null)}
+    </div>
+    <p class="desc small">When the game patches, cheats can stop working until they are updated. Hilt checks for a newer version each time you open the game.</p>
+    <div class="st-actions">
+      <button class="pill ghost sm" data-action="tr-refresh" ${S.busy.has('trainer') ? 'disabled' : ''}>${icon('refresh', 15)}Check for update</button>
+      ${i ? `<button class="pill ghost sm" data-action="tr-folder">${icon('folderOpen', 15)}Show file</button>` : ''}
+      <button class="pill ghost sm" data-action="tr-change">${icon('search', 15)}Wrong game?</button>
+      ${t.picked ? `<button class="pill ghost sm" data-action="tr-unpick">Match by name</button>` : ''}
+    </div>
+    <p class="credit">Cheats by <a href="#" data-action="tr-page">FLiNG</a></p>
+  </div>`;
+}
+
+async function pressTrainer(key: string, on: boolean) {
+  if (S.trainerOn.has(key) === on || S.busy.has('tr:' + key)) return;
+  S.busy.add('tr:' + key);
+  render();
+  try {
+    await api.trainerPress(key);
+    if (on) S.trainerOn.add(key);
+    else S.trainerOn.delete(key);
+  } catch (err) {
+    toast(errText(err), 'error');
+  } finally {
+    S.busy.delete('tr:' + key);
+    render();
+  }
+}
+
+async function trainerAction(kind?: string) {
+  const v = S.view;
+  if (!v || S.busy.has('trainer')) return;
+  if (kind === 'tr-refresh') return loadTrainer(v.id, true);
+  if (kind === 'tr-folder') return void api.trainerFolder(v.id).catch((err) => toast(errText(err), 'error'));
+  S.busy.add('trainer');
+  render();
+  try {
+    if (kind === 'tr-download') {
+      S.trainer = await api.trainerDownload(v.id);
+      toast('Cheats downloaded.');
+    } else if (kind === 'tr-launch') {
+      await api.trainerLaunch(v.id);
+      toast('Cheats started.'); S.trainerOn = new Set(); setTimeout(() => S.view && loadTrainer(S.view.id, false), 4000);
+    }
+  } catch (err) {
+    toast(errText(err), 'error');
+  } finally {
+    S.busy.delete('trainer');
+    render();
+  }
+}
 
 // ---------------- render: looks (ReShade) ----------------
 
@@ -1153,7 +1373,8 @@ document.addEventListener('click', async (e) => {
     e.stopPropagation();
     const segEl = segBtn.closest<HTMLElement>('.seg')!;
     const on = segBtn.dataset.val === 'on';
-    if (segEl.dataset.cheat) await toggleCheat(segEl.dataset.cheat, on);
+    if (segEl.dataset.trkey) await pressTrainer(segEl.dataset.trkey, on);
+    else if (segEl.dataset.cheat) await toggleCheat(segEl.dataset.cheat, on);
     else if (segEl.dataset.toggle) await toggleMod(segEl.dataset.toggle, on);
     else if (segEl.dataset.ref) await toggleRef(segEl.dataset.ref, on);
     return;
@@ -1272,7 +1493,26 @@ document.addEventListener('click', async (e) => {
       return deleteMod(el.dataset.mod!);
     case 'tab':
       S.tab = el.dataset.tab === 'cheats' ? 'cheats' : el.dataset.tab === 'looks' ? 'looks' : 'mods';
+      S.pickedTab = true;
       return render();
+    case 'tr-download':
+    case 'tr-launch':
+    case 'tr-folder':
+    case 'tr-refresh':
+      return trainerAction(el.dataset.action);
+    case 'tr-change':
+      S.trainerPicker = !S.trainerPicker;
+      S.trainerQuery = S.trainerQuery || (S.view?.name ?? '');
+      render();
+      if (S.trainerPicker) { searchTrainers(S.trainerQuery); document.getElementById('tr-q')?.focus(); }
+      return;
+    case 'tr-pick':
+      return pickTrainer(el.dataset.page!);
+    case 'tr-unpick':
+      return pickTrainer(null);
+    case 'tr-page':
+      if (S.trainer?.page) api.openTrainerPage(S.trainer.page).catch((err) => toast(errText(err), 'error'));
+      return;
     case 'rs-install':
     case 'rs-import':
     case 'rs-remove':
@@ -1310,6 +1550,11 @@ document.addEventListener('click', async (e) => {
       }
       return;
   }
+});
+
+document.addEventListener('input', (e) => {
+  const t = e.target as HTMLInputElement;
+  if (t.id === 'tr-q') searchTrainers(t.value);
 });
 
 $<HTMLInputElement>('#search').addEventListener('input', (e) => {

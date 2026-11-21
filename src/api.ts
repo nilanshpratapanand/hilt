@@ -166,6 +166,26 @@ export interface CheatState {
   problems: string[];
 }
 
+
+export interface TrainerOption { key: string; name: string; help: string | null; category: string }
+export interface TrainerRelease { name: string; url: string; date: string; size: string }
+export interface TrainerInstalled { release: string; file: string; sha256: string; bytes: number; at: number }
+export interface TrainerView {
+  blocked: string | null;
+  found: boolean;
+  title: string | null;
+  page: string | null;
+  options: TrainerOption[];
+  latest: TrainerRelease | null;
+  installed: TrainerInstalled | null;
+  update: boolean;
+  offline: boolean;
+  error: string | null;
+  picked: boolean;
+  running: boolean;
+}
+export interface TrainerEntry { title: string; page: string }
+
 export const api = {
   overview: () => invoke<Overview>('overview'),
   selectGame: (id: string | null) => invoke<void>('select_game', { id }),
@@ -182,6 +202,14 @@ export const api = {
   setModEnabled: (id: string, modId: string, enabled: boolean) =>
     invoke<GameView>('set_mod_enabled', { id, modId, enabled }),
   deleteMod: (id: string, modId: string) => invoke<GameView>('delete_mod', { id, modId }),
+  trainerState: (id: string, refresh = false) => invoke<TrainerView>('trainer_state', { id, refresh }),
+  trainerDownload: (id: string) => invoke<TrainerView>('trainer_download', { id }),
+  trainerLaunch: (id: string) => invoke<void>('trainer_launch', { id }),
+  trainerFolder: (id: string) => invoke<void>('trainer_folder', { id }),
+  trainerSearch: (query: string) => invoke<TrainerEntry[]>('trainer_search', { query }),
+  trainerPick: (id: string, page: string | null) => invoke<TrainerView>('trainer_pick', { id, page }),
+  trainerPress: (key: string) => invoke<void>('trainer_press', { key }),
+  openTrainerPage: (url: string) => invoke<void>('open_trainer_page', { url }),
   reshadeState: (id: string) => invoke<ReshadeView>('reshade_state', { id }),
   reshadeImport: (id: string, path: string) => invoke<ReshadeImport>('reshade_import', { id, path }),
   reshadeUse: (id: string, rel: string) => invoke<ReshadeView>('reshade_use', { id, rel }),
