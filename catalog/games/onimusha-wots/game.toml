@@ -1,0 +1,9 @@
+id = "onimusha-wots"
+name = "Onimusha: Way of the Sword"
+engine = "re-engine"
+exe = ["OnimushaWotS.exe"]
+steam_app_id = 2638890
+anti_cheat = "none"
+script = "cheats.lua"
+# File name inside the engine's script_dir. Kept as before so existing installs update in place.
+install_as = "hilt_cheats.lua"

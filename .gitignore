@@ -1,0 +1,9 @@
+node_modules/
+dist/
+target/
+src-tauri/gen/
+*.log
+shots/
+
+# kept out of this repo (pushed separately or secret)
+core/

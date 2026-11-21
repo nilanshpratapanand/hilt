@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Hilt</title>
+  </head>
+  <body>
+    <div id="app">
+      <header class="topbar" data-tauri-drag-region>
+        <div class="brand" data-tauri-drag-region></div>
+        <div class="nav-arrows">
+          <button class="icon-btn ghost" data-action="back" title="Back"></button>
+          <button class="icon-btn ghost" data-action="forward" title="Forward"></button>
+        </div>
+        <div class="top-center" data-tauri-drag-region>
+          <button class="icon-btn round" data-action="home" title="Library"></button>
+          <label class="search">
+            <span class="search-ic"></span>
+            <input id="search" type="text" placeholder="Search mods" autocomplete="off" spellcheck="false" />
+          </label>
+        </div>
+        <div class="win-controls">
+          <button class="win-btn" data-win="min" title="Minimize"></button>
+          <button class="win-btn" data-win="max" title="Maximize"></button>
+          <button class="win-btn close" data-win="close" title="Close"></button>
+        </div>
+      </header>
+      <div class="shell">
+        <aside class="sidebar" id="sidebar"></aside>
+        <main class="main" id="main"></main>
+      </div>
+      <div class="drop-overlay" id="drop-overlay">
+        <div class="drop-card">
+          <div class="drop-ic"></div>
+          <div class="drop-title">Drop to add mods</div>
+          <div class="drop-sub">.zip and .7z archives, or extracted mod folders</div>
+        </div>
+      </div>
+      <div class="toasts" id="toasts"></div>
+      <div class="modal-root" id="modal-root"></div>
+      <div class="menu-root" id="menu-root"></div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

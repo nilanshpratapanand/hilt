@@ -1,0 +1,122 @@
+# Verification notes come from docs/PLAN.md section 7 (18 Nov 2026) and the in-game status file.
+# The cheat list follows the features Wand lists for this game; every implementation is Hilt's own,
+# built from REFramework type dumps of this game build (probe.lua output), not from Wand's trainer.
+
+[[cheat]]
+id = "god_mode"
+name = "God Mode / Ignore Hits"
+category = "Player"
+control = "toggle"
+hotkey = "F1"
+help = "Hits don't land on you at all."
+status = "untested"
+notes = "Hook loads; waiting for a hit test."
+readout = { type = "counter", key = "god_mode_hits_ignored", text = "{n} hits ignored" }
+
+[[cheat]]
+id = "inf_health"
+name = "Unlimited Health"
+category = "Player"
+control = "toggle"
+hotkey = "F2"
+help = "You still react to hits, but HP never goes down and can't reach 0."
+status = "untested"
+notes = "v2 hooks fired in game on 18 Nov (448 hits zeroed, 427 damage calls blocked). Still to confirm the HP bar stays full."
+readout = { type = "counter", key = "inf_health_hits_zeroed", text = "{n} hits, no HP lost" }
+
+[[cheat]]
+id = "inf_rikido"
+name = "Unlimited Rikido"
+category = "Player"
+control = "toggle"
+hotkey = "F3"
+help = "Keeps the Rikido (posture) gauge full."
+status = "verified"
+notes = "Readback 1130/1130."
+readout = { type = "gauge", key = "rikido" }
+
+[[cheat]]
+id = "max_oni_power"
+name = "Max Oni Power"
+category = "Oni"
+control = "toggle"
+hotkey = "F4"
+help = "Keeps the Oni power gauge full."
+status = "verified"
+notes = "Readback 1210/1210."
+readout = { type = "gauge", key = "oni_power" }
+
+[[cheat]]
+id = "max_oni_form"
+name = "Unlimited Oni Form"
+category = "Oni"
+control = "toggle"
+hotkey = "F5"
+help = "Keeps the Oni transformation gauge full."
+status = "untested"
+notes = "Readback pending."
+readout = { type = "gauge", key = "oni_form" }
+
+[[cheat]]
+id = "max_ultimate"
+name = "Ultimate Always Ready"
+category = "Oni"
+control = "toggle"
+hotkey = "F6"
+help = "Keeps the ultimate attack gauge full."
+status = "untested"
+notes = "Readback pending."
+readout = { type = "gauge", key = "ultimate" }
+
+[[cheat]]
+id = "max_skill"
+name = "Max Skill Gauge"
+category = "Player"
+control = "toggle"
+hotkey = "F7"
+help = "Keeps the skill gauge full."
+status = "untested"
+notes = "Readback pending."
+readout = { type = "gauge", key = "skill" }
+
+[[cheat]]
+id = "oni_vision"
+name = "Oni Vision Range x2"
+category = "Oni"
+control = "toggle"
+hotkey = "F8"
+help = "Doubles Oni Vision detection and item ranges."
+status = "verified"
+notes = "Readback 15 to 30."
+readout = { type = "number", key = "oni_vision_range", text = "range {n} m" }
+
+[[cheat]]
+id = "fast_bow"
+name = "Fast Bow Charge"
+category = "Combat"
+control = "toggle"
+hotkey = "F9"
+help = "Two-handed bow shots reach full charge almost at once."
+status = "untested"
+notes = "Sets PlayerSubWeaponParam _SubWeaponBow_Two_TimerCharge1/2 to 0.05 s and restores them when off. Logic checked against a mock; not tried in game."
+
+[[cheat]]
+id = "inf_buffs"
+name = "Unlimited Item Buffs"
+category = "Player"
+control = "toggle"
+hotkey = "F10"
+help = "Timed buffs from items don't run out."
+status = "untested"
+notes = "Calls resetTime() on each timed app.PlayerBadStatus.cPlayerItemBuff twice a second. Logic checked against a mock; not tried in game."
+readout = { type = "number", key = "buffs_held", text = "{n} buffs held" }
+
+[[cheat]]
+id = "auto_absorb"
+name = "Auto Absorb Souls"
+category = "Oni"
+control = "toggle"
+hotkey = "F11"
+help = "Souls are pulled in automatically, without holding the absorb button."
+status = "untested"
+notes = "Makes cPlayerSoulAbsorptionSupporter.isEnableAutoAbsorptionType return true. The method name suggests this, but what it gates is not confirmed. Not tried in game."

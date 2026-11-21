@@ -1,0 +1,8 @@
+id = "re-engine"
+name = "RE Engine"
+framework = "REFramework"
+# Relative to the game folder.
+script_dir = "reframework/autorun"
+data_dir = "reframework/data/hilt"
+reload_hint = "press Insert, then ScriptRunner, Reset scripts."
+menu_hint = "Insert, Script Generated UI"
