@@ -16,8 +16,15 @@ Get-Process hilt -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe
   $_.CloseMainWindow() | Out-Null
   if (-not $_.WaitForExit(5000)) { Stop-Process -Id $_.Id -Force }
 }
-Start-Sleep -Milliseconds 500
 if (Get-Process hilt -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe }) { throw 'Hilt is still running; close it and retry' }
+# Windows can hold the exe for a moment after the process ends; the linker fails if it does.
+if (Test-Path $exe) {
+  $free = $false
+  for ($i = 0; $i -lt 40 -and -not $free; $i++) {
+    try { [IO.File]::Open($exe, 'Open', 'ReadWrite', 'None').Close(); $free = $true } catch { Start-Sleep -Milliseconds 250 }
+  }
+  if (-not $free) { throw "$exe is still in use; close whatever has it open and retry" }
+}
 
 # The app embeds dist/ when lib.rs compiles; touching it makes cargo recompile it.
 (Get-Item 'src-tauri\src\lib.rs').LastWriteTime = Get-Date
