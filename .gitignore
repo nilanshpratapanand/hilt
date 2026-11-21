@@ -10,3 +10,7 @@ core/
 
 # Third-party research data (WeMod cheat lists, Wand notes). Never publish.
 research-local/
+
+# .NET build output of cheat packs
+packs/**/bin/
+packs/**/obj/

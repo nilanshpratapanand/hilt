@@ -160,7 +160,7 @@ async function loadTrainer(id: string, refresh: boolean) {
     // No built-in cheats but FLiNG has a trainer: show it first.
     if (!S.pickedTab && S.tab === 'mods' && t.found) S.tab = 'cheats';
   } catch (e) {
-    if (S.trainerFor === id) S.trainer = { blocked: null, found: false, title: null, page: null, options: [], latest: null, installed: null, update: false, offline: false, error: errText(e), picked: false, running: false };
+    if (S.trainerFor === id) S.trainer = { blocked: null, found: false, title: null, page: null, options: [], latest: null, installed: null, update: false, offline: false, error: errText(e), picked: false, running: false, states: [] };
   } finally {
     S.busy.delete('trainer');
   }
@@ -743,7 +743,7 @@ function cheatCount(): number {
   return (S.cheats?.supported ? S.cheats.cheats.length : 0) + (S.trainer?.found ? S.trainer.options.length : 0);
 }
 function allOn(): number {
-  return cheatsOnCount() + S.trainerOn.size;
+  return cheatsOnCount() + (S.trainer?.running ? S.trainer.states.filter(Boolean).length : 0);
 }
 
 /** Downloaded cheats inside the one Cheats window. With Hilt's own cheats above, only shown when found. */
@@ -781,15 +781,20 @@ function trainerBanner(t: TrainerView): string {
     <button class="pill ghost sm" data-action="tr-stop" ${busy ? 'disabled' : ''}>${icon('square', 15)}Stop cheats</button></div>`;
 }
 
+function trainerIsOn(t: TrainerView, i: number): boolean {
+  return t.running && !!t.states[i];
+}
+
 function trainerRow(t: TrainerView, o: TrainerView['options'][number]): string {
-  const on = S.trainerOn.has(o.key);
+  const i = t.options.indexOf(o);
+  const on = trainerIsOn(t, i);
   const off = !t.running || S.busy.has('tr:' + o.key);
   return `<div class="row ${on ? 'is-on' : ''}">
     <span class="row-bolt">${icon('zap', 16)}</span>
     <span class="row-name wide">${h(o.name)}</span>
     ${o.help ? `<span class="row-info" title="${h(o.help)}">${icon('info', 15)}</span>` : ''}
     <span class="grow"></span>
-    ${seg(on, `data-trkey="${h(o.key)}"`, S.busy.has('tr:' + o.key), off)}
+    ${seg(on, `data-trkey="${h(o.key)}" data-tri="${i}"`, S.busy.has('tr:' + o.key), off)}
     <span class="chip key">${h(o.key)}</span>
   </div>`;
 }
@@ -808,7 +813,7 @@ function renderTrainer(t: TrainerView | null): string {
   const sections = [...groups]
     .sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0]))
     .map(([cat, list]) => `<div class="section">
-      <div class="section-head static">${icon('zap', 17)}<span class="t">${h(cat)}</span><span class="grow"></span><span class="n">${list.filter((o) => S.trainerOn.has(o.key)).length}/${list.length} on</span></div>
+      <div class="section-head static">${icon('zap', 17)}<span class="t">${h(cat)}</span><span class="grow"></span><span class="n">${list.filter((o) => trainerIsOn(t, t.options.indexOf(o))).length}/${list.length} on</span></div>
       <div class="rows">${list.map((o) => trainerRow(t, o)).join('')}</div>
     </div>`)
     .join('');
@@ -883,14 +888,20 @@ function trainerCard(t: TrainerView | null): string {
   </div>`;
 }
 
-async function pressTrainer(key: string, on: boolean) {
-  if (S.trainerOn.has(key) === on || S.busy.has('tr:' + key)) return;
+async function toggleTrainer(index: number, key: string, on: boolean) {
+  const t = S.trainer;
+  if (!t || trainerIsOn(t, index) === on || S.busy.has('tr:' + key)) return;
   S.busy.add('tr:' + key);
   render();
   try {
-    await api.trainerPress(key);
-    if (on) S.trainerOn.add(key);
-    else S.trainerOn.delete(key);
+    const now = await api.trainerToggle(index, on);
+    if (S.trainer) {
+      const st = [...S.trainer.states];
+      while (st.length <= index) st.push(false);
+      st[index] = now;
+      S.trainer.states = st;
+    }
+    if (now !== on) toast('That cheat didn’t switch. The game may need to be in a level first.', 'warn');
   } catch (err) {
     toast(errText(err), 'error');
   } finally {
@@ -898,6 +909,19 @@ async function pressTrainer(key: string, on: boolean) {
     render();
   }
 }
+
+// Keep switches in step with the cheats program (keys pressed in game change it too).
+setInterval(() => {
+  const v = S.view;
+  if (!v || document.hidden || S.page.kind !== 'game' || S.tab !== 'cheats' || !S.trainer?.running) return;
+  if ([...S.busy].some((b) => b === 'trainer' || b.startsWith('tr:'))) return;
+  api.trainerState(v.id).then((t) => {
+    if (S.trainerFor === v.id && JSON.stringify(t.states) !== JSON.stringify(S.trainer?.states) || t.running !== S.trainer?.running) {
+      S.trainer = t;
+      render();
+    }
+  }).catch(() => {});
+}, 3000);
 
 async function trainerAction(kind?: string) {
   const v = S.view;
@@ -1379,7 +1403,7 @@ document.addEventListener('click', async (e) => {
     e.stopPropagation();
     const segEl = segBtn.closest<HTMLElement>('.seg')!;
     const on = segBtn.dataset.val === 'on';
-    if (segEl.dataset.trkey) await pressTrainer(segEl.dataset.trkey, on);
+    if (segEl.dataset.tri) await toggleTrainer(Number(segEl.dataset.tri), segEl.dataset.trkey!, on);
     else if (segEl.dataset.cheat) await toggleCheat(segEl.dataset.cheat, on);
     else if (segEl.dataset.toggle) await toggleMod(segEl.dataset.toggle, on);
     else if (segEl.dataset.ref) await toggleRef(segEl.dataset.ref, on);

@@ -183,6 +183,7 @@ export interface TrainerView {
   error: string | null;
   picked: boolean;
   running: boolean;
+  states: boolean[];
 }
 export interface TrainerEntry { title: string; page: string }
 
@@ -209,6 +210,7 @@ export const api = {
   trainerSearch: (query: string) => invoke<TrainerEntry[]>('trainer_search', { query }),
   trainerPick: (id: string, page: string | null) => invoke<TrainerView>('trainer_pick', { id, page }),
   trainerStop: (id: string) => invoke<void>('trainer_stop', { id }),
+  trainerToggle: (index: number, on: boolean) => invoke<boolean>('trainer_toggle', { index, on }),
   trainerPress: (key: string) => invoke<void>('trainer_press', { key }),
   openTrainerPage: (url: string) => invoke<void>('open_trainer_page', { url }),
   reshadeState: (id: string) => invoke<ReshadeView>('reshade_state', { id }),

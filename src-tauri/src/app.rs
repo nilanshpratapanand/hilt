@@ -1063,6 +1063,11 @@ pub async fn trainer_stop(st: State<'_, AppState>, id: String) -> Res<()> {
 }
 
 #[tauri::command]
+pub async fn trainer_toggle(index: usize, on: bool) -> Res<bool> {
+    blocking(move || crate::trainers::toggle(index, on)).await?
+}
+
+#[tauri::command]
 pub async fn trainer_press(key: String) -> Res<()> {
     blocking(move || crate::trainers::press(&key)).await?
 }

@@ -54,6 +54,8 @@ pub struct TrainerView {
     pub picked: bool,
     /// The downloaded cheats program is running right now.
     pub running: bool,
+    /// Switch states read from the running program, in option order.
+    pub states: Vec<bool>,
 }
 
 fn now() -> u64 {
@@ -245,6 +247,9 @@ pub fn view(data: &Path, game_id: &str, names: &[String], game_dir: &Path, force
         Err(e) => v.error = Some(e),
     }
     v.running = v.installed.as_ref().is_some_and(|i| process_running(&i.file));
+    if v.running {
+        v.states = states();
+    }
     v.update = matches!((&v.installed, &v.latest), (Some(i), Some(l)) if i.release != l.name);
     v.offline = offline;
     v
@@ -302,7 +307,27 @@ pub(crate) fn fetch_exe(page_url: &str, url: &str) -> Result<Vec<u8>, String> {
 }
 
 fn host_cmd(op: &str, page: Option<String>, key: Option<String>, wait_secs: u64) -> Result<serde_json::Value, String> {
-    crate::host::call(&crate::host::Cmd { op: op.into(), page, key }, std::time::Duration::from_secs(wait_secs))
+    crate::host::call(&crate::host::Cmd { op: op.into(), page, key, index: None, on: None }, std::time::Duration::from_secs(wait_secs))
+}
+
+/// Flip switch number `index` in the running cheats program. Returns its state afterwards.
+pub fn toggle(index: usize, on: bool) -> Result<bool, String> {
+    let v = crate::host::call(
+        &crate::host::Cmd { op: "toggle".into(), page: None, key: None, index: Some(index), on: Some(on) },
+        std::time::Duration::from_secs(10),
+    )?;
+    Ok(v["on"].as_bool().unwrap_or(on))
+}
+
+/// On/off state of every switch, read from the running program (empty if not running).
+pub fn states() -> Vec<bool> {
+    if !crate::host::alive() {
+        return Vec::new();
+    }
+    host_cmd("toggles", None, None, 5)
+        .ok()
+        .and_then(|v| v.as_array().map(|a| a.iter().map(|t| t["on"].as_bool().unwrap_or(false)).collect()))
+        .unwrap_or_default()
 }
 
 /// Download the newest release. The admin cheats host does it, into Program Files.

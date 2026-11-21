@@ -23,6 +23,10 @@ pub struct Cmd {
     pub page: Option<String>,
     #[serde(default)]
     pub key: Option<String>,
+    #[serde(default)]
+    pub index: Option<usize>,
+    #[serde(default)]
+    pub on: Option<bool>,
 }
 
 /// Commands and answers go through this folder (per user).
@@ -46,6 +50,35 @@ pub fn installed(page: &str) -> Option<crate::trainers::Installed> {
     d.join(&i.file).is_file().then_some(i)
 }
 
+/// One line per event in host.log (next to the queue), so problems can be traced.
+pub fn log(msg: &str) {
+    use std::io::Write;
+    let p = queue_dir().join("host.log");
+    if fs::metadata(&p).map(|m| m.len() > 512 * 1024).unwrap_or(false) {
+        let _ = fs::rename(&p, queue_dir().join("host.old.log"));
+    }
+    if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(&p) {
+        let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+        let _ = writeln!(f, "{t} {msg}");
+    }
+}
+
+/// Run `f` on its own thread and give up after `secs`, so nothing the cheats program does
+/// (or doesn't do) can freeze the host. A stuck worker is left behind; the host carries on.
+fn with_timeout<T: Send + 'static>(secs: u64, what: &str, f: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(f());
+    });
+    match rx.recv_timeout(Duration::from_secs(secs)) {
+        Ok(r) => r,
+        Err(_) => {
+            log(&format!("timeout: {what}"));
+            Err(format!("The cheats program didn't respond ({what})."))
+        }
+    }
+}
+
 fn write_atomic(p: &Path, b: &[u8]) -> std::io::Result<()> {
     hilt_core::paths::write_atomic(p, b)
 }
@@ -63,6 +96,7 @@ pub fn run(parent: u32) {
     let _ = fs::create_dir_all(&q);
     let me = std::process::id();
     let _ = write_atomic(&q.join("host.pid"), me.to_string().as_bytes());
+    log(&format!("host {me} started for hilt {parent}"));
     let parent_h = open_process(parent);
     let mut cur: Option<Running> = None;
     let mut last_hide = Instant::now() - Duration::from_secs(5);
@@ -105,9 +139,12 @@ pub fn run(parent: u32) {
             }
         }
         if let Some(r) = &cur {
-            let fast = started.elapsed() < Duration::from_secs(600) && last_hide.elapsed() >= Duration::from_millis(100);
+            let fast = started.elapsed() < Duration::from_secs(600) && last_hide.elapsed() >= Duration::from_millis(150);
             if fast || last_hide.elapsed() >= Duration::from_secs(1) {
-                hide_windows_of(r.pid);
+                let n = hide_windows_of(r.pid);
+                if n > 0 {
+                    log(&format!("hid {n} window(s) of pid {}", r.pid));
+                }
                 last_hide = Instant::now();
             }
         }
@@ -139,6 +176,7 @@ fn handle(c: &Cmd, cur: &mut Option<Running>) -> Result<Value, String> {
             }
             kill_by_name(&i.file);
             let (pid, handle) = start_hidden(&exe, &bin_dir(page))?;
+            log(&format!("started {} pid {pid}", i.file));
             *cur = Some(Running { pid, handle, file: i.file.clone() });
             Ok(json!({ "pid": pid }))
         }
@@ -148,6 +186,26 @@ fn handle(c: &Cmd, cur: &mut Option<Running>) -> Result<Value, String> {
                 kill(&r);
             }
             Ok(Value::Null)
+        }
+        "toggles" => {
+            let pid = cur.as_ref().ok_or("Cheats aren't running.")?.pid;
+            let t = with_timeout(4, "read switches", move || toggles(pid))?;
+            Ok(serde_json::to_value(t).unwrap_or(Value::Null))
+        }
+        "toggle" => {
+            let pid = cur.as_ref().ok_or("Start cheats first.")?.pid;
+            let i = c.index.ok_or("No option.")?;
+            let on = c.on.unwrap_or(true);
+            let now = with_timeout(5, "flip switch", move || set_toggle(pid, i, on))?;
+            log(&format!("toggle {i} -> {on}: now {now}"));
+            Ok(json!({ "on": now }))
+        }
+        "selftest" => {
+            let pid = cur.as_ref().ok_or("Start cheats first.")?.pid;
+            let key = c.key.clone().unwrap_or_else(|| "Num 1".into());
+            let r = with_timeout(20, "self-test", move || selftest(pid, &key))?;
+            log(&format!("selftest {r}"));
+            Ok(r)
         }
         "press" => {
             let key = c.key.as_deref().ok_or("No key.")?;
@@ -245,21 +303,140 @@ fn start_hidden(exe: &Path, dir: &Path) -> Result<(u32, usize), String> {
     Ok((pid, info.hProcess as usize))
 }
 
+/// Hide every visible window of the program. ShowWindowAsync only posts a request to the
+/// program, so this never waits on it (moving or restyling another program's window does,
+/// and froze the host). Hidden windows have no taskbar button. Returns how many it hid.
 #[cfg(windows)]
-pub fn hide_windows_of(pid: u32) {
+pub fn hide_windows_of(pid: u32) -> usize {
     use windows_sys::Win32::Foundation::{HWND, LPARAM};
-    use windows_sys::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowThreadProcessId, IsWindowVisible, SW_HIDE, ShowWindow};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowThreadProcessId, IsWindowVisible, SW_HIDE, ShowWindowAsync};
+    struct Ctx {
+        pid: u32,
+        hidden: usize,
+    }
     unsafe extern "system" fn each(hwnd: HWND, lp: LPARAM) -> i32 {
+        let ctx = unsafe { &mut *(lp as *mut Ctx) };
         let mut owner = 0u32;
         unsafe {
             GetWindowThreadProcessId(hwnd, &mut owner);
-            if owner == lp as u32 && IsWindowVisible(hwnd) != 0 {
-                ShowWindow(hwnd, SW_HIDE);
+            if owner == ctx.pid && IsWindowVisible(hwnd) != 0 {
+                ShowWindowAsync(hwnd, SW_HIDE);
+                ctx.hidden += 1;
             }
         }
         1
     }
-    unsafe { EnumWindows(Some(each), pid as LPARAM) };
+    let mut ctx = Ctx { pid, hidden: 0 };
+    unsafe { EnumWindows(Some(each), &mut ctx as *mut Ctx as LPARAM) };
+    ctx.hidden
+}
+
+/// Which way of switching cheats actually works in this program, measured: read the first
+/// switch, press its key, read again; flip it through UI Automation, read again; put it back.
+#[cfg(windows)]
+fn selftest(pid: u32, key: &str) -> Result<Value, String> {
+    let before = toggles(pid).unwrap_or_default();
+    let first = before.first().map(|t| t.on);
+    let key_ok = crate::trainers::press_local(key).is_ok();
+    std::thread::sleep(Duration::from_millis(800));
+    let after_key = toggles(pid).ok().and_then(|t| t.first().map(|t| t.on));
+    let target = !after_key.or(first).unwrap_or(false);
+    let uia = set_toggle(pid, 0, target);
+    std::thread::sleep(Duration::from_millis(300));
+    let after_uia = toggles(pid).ok().and_then(|t| t.first().map(|t| t.on));
+    if let Some(f) = first {
+        let _ = set_toggle(pid, 0, f);
+    }
+    Ok(json!({
+        "switches": before.len(),
+        "names": before.iter().map(|t| t.name.clone()).collect::<Vec<_>>(),
+        "first_before": first,
+        "key_sent": key_ok,
+        "key_changed_it": after_key.is_some() && after_key != first,
+        "uia_result": uia.map_err(|e| e),
+        "uia_changed_it": after_uia.is_some() && after_uia == Some(target),
+    }))
+}
+
+/// The program's main window: the biggest top-level window it owns.
+#[cfg(windows)]
+fn main_window(pid: u32) -> Option<isize> {
+    use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowRect, GetWindowThreadProcessId};
+    struct Best {
+        pid: u32,
+        hwnd: isize,
+        area: i64,
+    }
+    unsafe extern "system" fn each(hwnd: HWND, lp: LPARAM) -> i32 {
+        let best = unsafe { &mut *(lp as *mut Best) };
+        let mut owner = 0u32;
+        unsafe { GetWindowThreadProcessId(hwnd, &mut owner) };
+        if owner == best.pid {
+            let mut r: RECT = unsafe { std::mem::zeroed() };
+            unsafe { GetWindowRect(hwnd, &mut r) };
+            let area = (r.right - r.left) as i64 * (r.bottom - r.top) as i64;
+            if area > best.area {
+                best.area = area;
+                best.hwnd = hwnd as isize;
+            }
+        }
+        1
+    }
+    let mut b = Best { pid, hwnd: 0, area: 0 };
+    unsafe { EnumWindows(Some(each), &mut b as *mut Best as LPARAM) };
+    (b.hwnd != 0).then_some(b.hwnd)
+}
+
+#[derive(Serialize)]
+pub struct Toggle {
+    pub name: String,
+    pub on: bool,
+}
+
+/// The program's on/off switches, in screen order, through UI Automation.
+#[cfg(windows)]
+fn switch_elements(pid: u32) -> Result<Vec<uiautomation::UIElement>, String> {
+    use uiautomation::UIAutomation;
+    use uiautomation::patterns::UITogglePattern;
+    use uiautomation::types::{Handle, TreeScope};
+    let hwnd = main_window(pid).ok_or("The cheats window isn't ready yet.")?;
+    let a = UIAutomation::new().map_err(|e| e.to_string())?;
+    let root = a.element_from_handle(Handle::from(hwnd)).map_err(|e| e.to_string())?;
+    let all = root.find_all(TreeScope::Descendants, &a.create_true_condition().map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    Ok(all.into_iter().filter(|e| e.get_pattern::<UITogglePattern>().is_ok()).collect())
+}
+
+#[cfg(windows)]
+fn toggles(pid: u32) -> Result<Vec<Toggle>, String> {
+    use uiautomation::patterns::UITogglePattern;
+    use uiautomation::types::ToggleState;
+    Ok(switch_elements(pid)?
+        .iter()
+        .map(|e| Toggle {
+            name: e.get_name().unwrap_or_default(),
+            on: e.get_pattern::<UITogglePattern>().and_then(|p| p.get_toggle_state()).map(|s| s == ToggleState::On).unwrap_or(false),
+        })
+        .collect())
+}
+
+/// Turn switch number `index` on or off. Returns its state afterwards.
+#[cfg(windows)]
+fn set_toggle(pid: u32, index: usize, on: bool) -> Result<bool, String> {
+    use uiautomation::patterns::UITogglePattern;
+    use uiautomation::types::ToggleState;
+    let els = switch_elements(pid)?;
+    let e = els.get(index).ok_or_else(|| format!("The cheats window has {} switches, not {}.", els.len(), index + 1))?;
+    let p = e.get_pattern::<UITogglePattern>().map_err(|e| e.to_string())?;
+    for _ in 0..2 {
+        let now = p.get_toggle_state().map_err(|e| e.to_string())? == ToggleState::On;
+        if now == on {
+            return Ok(now);
+        }
+        p.toggle().map_err(|e| e.to_string())?;
+        std::thread::sleep(Duration::from_millis(60));
+    }
+    Ok(p.get_toggle_state().map_err(|e| e.to_string())? == ToggleState::On)
 }
 
 #[cfg(not(windows))]
@@ -273,7 +450,16 @@ fn kill(_: &Running) {}
 #[cfg(not(windows))]
 fn start_hidden(_: &Path, _: &Path) -> Result<(u32, usize), String> { Err("Only on Windows.".into()) }
 #[cfg(not(windows))]
-pub fn hide_windows_of(_: u32) {}
+pub fn hide_windows_of(_: u32) -> usize { 0 }
+#[cfg(not(windows))]
+#[derive(Serialize)]
+pub struct Toggle { pub name: String, pub on: bool }
+#[cfg(not(windows))]
+fn toggles(_: u32) -> Result<Vec<Toggle>, String> { Err("Only on Windows.".into()) }
+#[cfg(not(windows))]
+fn set_toggle(_: u32, _: usize, _: bool) -> Result<bool, String> { Err("Only on Windows.".into()) }
+#[cfg(not(windows))]
+fn selftest(_: u32, _: &str) -> Result<Value, String> { Err("Only on Windows.".into()) }
 
 // ---------------- Hilt side (not admin) ----------------
 
@@ -365,13 +551,13 @@ mod tests {
 
     #[test]
     fn commands_round_trip_and_unknown_ops_are_refused() {
-        let c = Cmd { op: "press".into(), page: None, key: Some("Num 1".into()) };
+        let c = Cmd { op: "press".into(), page: None, key: Some("Num 1".into()), index: None, on: None };
         let b = serde_json::to_vec(&c).unwrap();
         assert_eq!(serde_json::from_slice::<Cmd>(&b).unwrap(), c);
         let mut cur = None;
-        assert!(handle(&Cmd { op: "format-c".into(), page: None, key: None }, &mut cur).is_err());
-        assert!(handle(&Cmd { op: "start".into(), page: Some("https://evil.example/x".into()), key: None }, &mut cur).is_err());
-        assert!(handle(&Cmd { op: "download".into(), page: Some("https://evil.example/x".into()), key: None }, &mut cur).is_err());
+        assert!(handle(&Cmd { op: "format-c".into(), page: None, key: None, index: None, on: None }, &mut cur).is_err());
+        assert!(handle(&Cmd { op: "start".into(), page: Some("https://evil.example/x".into()), key: None, index: None, on: None }, &mut cur).is_err());
+        assert!(handle(&Cmd { op: "download".into(), page: Some("https://evil.example/x".into()), key: None, index: None, on: None }, &mut cur).is_err());
     }
 
     #[test]
