@@ -3,12 +3,18 @@ mod assist_library;
 mod art;
 mod cheats;
 mod framework_dl;
+pub mod host;
 mod identity;
 mod rpg_party;
 mod sources;
 mod trainers;
 
 use tauri::Manager;
+
+/// `hilt.exe --cheats-host <hilt pid>`: the admin cheats host, no window.
+pub fn host_main(parent: u32) {
+    host::run(parent)
+}
 
 pub fn run() {
     tauri::Builder::default()
