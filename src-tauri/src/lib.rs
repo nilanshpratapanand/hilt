@@ -1,11 +1,25 @@
 mod app;
 mod assist_library;
 mod art;
+mod cheat_reports;
 mod cheats;
+mod dl_sources;
+mod hosters;
+mod host_browser;
+mod download_speed;
+mod install_status;
+mod download_tools;
+mod downloads;
+mod transfer;
 mod framework_dl;
 mod identity;
+mod looks_market;
+mod memrun;
 mod rpg_party;
+mod relocate;
 mod sources;
+mod saves;
+mod uninstall;
 
 use tauri::Manager;
 
@@ -13,12 +27,42 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
+            host_browser::init(app.handle());
             let data_dir = app.path().data_dir()?.join("Hilt");
+            app.manage(downloads::Downloads::load(data_dir.join("downloads"))?);
+            app.manage(dl_sources::Sources::new(data_dir.join("downloads").join("sources")));
             app.manage(app::AppState::load(data_dir)?);
+            downloads::spawn(app.handle().clone());
+            memrun::spawn(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             app::overview,
+            saves::game_saves,
+            dl_sources::download_sources,
+            dl_sources::open_source_link,
+            dl_sources::import_source_files,
+            dl_sources::import_source_in_browser,
+            dl_sources::add_download_sources,
+            dl_sources::refresh_download_sources,
+            dl_sources::remove_download_source,
+            dl_sources::search_downloads,
+            dl_sources::browse::browse_download_games,
+            dl_sources::browse::download_game_art_id,
+            dl_sources::probe_mirrors,
+            dl_sources::verify_download_host,
+            dl_sources::open_source_directory,
+            dl_sources::source_directory_entries,
+            downloads::idm_available,
+            uninstall::uninstall_info,
+            uninstall::uninstall_game,
+            downloads::list_downloads,
+            downloads::queue_download,
+            downloads::control_download,
+            downloads::link_download,
+            downloads::relocate_download,
+            downloads::check_download_update,
+            install_status::download_space,
             assist_library::read_assist_library,
             assist_library::reveal_assist_archive,
             assist_library::open_assist_source,
@@ -33,6 +77,10 @@ pub fn run() {
             app::reshade_use,
             app::reshade_install,
             app::reshade_remove,
+            looks_market::looks_market,
+            looks_market::looks_preview,
+            looks_market::looks_apply,
+            looks_market::looks_install_reshade,
             app::open_nexus,
             app::framework_install,
             app::framework_remove,
@@ -44,6 +92,8 @@ pub fn run() {
             app::delete_mod,
             app::set_ref_option,
             app::launch_game,
+            app::game_running,
+            app::stop_game,
             app::open_game_folder,
             app::open_mod_folder,
             app::fluffy_archives,
@@ -52,7 +102,14 @@ pub fn run() {
             app::remove_cheats,
             app::set_cheat,
             app::set_cheat_value,
+            cheat_reports::report_cheat,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Hilt");
+        .build(tauri::generate_context!())
+        .expect("error while running Hilt")
+        .run(|_, event| {
+            // Put memory-engine games back (cheats off, patches undone) before Hilt exits.
+            if let tauri::RunEvent::Exit = event {
+                memrun::shutdown();
+            }
+        });
 }

@@ -1,0 +1,10 @@
+id = "memory"
+name = "Any engine"
+framework = "Hilt"
+# Hilt runs these scripts itself while the game runs (memory engine): nothing is installed into
+# the game. cheats.ini and cheats_status.json live in <game>/hilt.
+runtime = "memory"
+script_dir = "hilt"
+data_dir = "hilt"
+reload_hint = "restart Hilt or the game."
+menu_hint = ""

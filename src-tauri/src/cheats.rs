@@ -109,6 +109,27 @@ pub struct CheatRow {
     value: f64,
     /// Toggle on, or a number/slider away from its default.
     on: bool,
+    /// What the player said after trying it: "works" or "broken" (cheat_reports.rs).
+    report: Option<String>,
+    /// The report was made on a different game build than the one installed now.
+    report_old_build: bool,
+}
+
+impl CheatState {
+    /// Fill in the player's own works / doesn't-work marks: id -> (result, same build?).
+    pub fn with_reports(mut self, reports: &BTreeMap<String, (String, bool)>) -> Self {
+        for c in &mut self.cheats {
+            if let Some((result, same_build)) = reports.get(&c.id) {
+                c.report = Some(result.clone());
+                c.report_old_build = !same_build;
+            }
+        }
+        self
+    }
+
+    pub fn has_cheat(&self, id: &str) -> bool {
+        self.cheats.iter().any(|c| c.id == id)
+    }
 }
 
 #[derive(Serialize)]
@@ -118,6 +139,8 @@ pub struct CheatState {
     framework: String,
     /// The framework the script runs in is present in the game folder.
     framework_ok: bool,
+    /// Hilt runs the script itself (memory engine); nothing is installed into the game.
+    in_hilt: bool,
     script_path: String,
     reload_hint: String,
     menu_hint: String,
@@ -184,6 +207,7 @@ fn unsupported(framework_ok: bool) -> CheatState {
         supported: false,
         framework: String::new(),
         framework_ok,
+        in_hilt: false,
         script_path: String::new(),
         reload_hint: String::new(),
         menu_hint: String::new(),
@@ -205,9 +229,12 @@ pub fn state(dir: &Path, known_id: Option<&str>, framework_ok: bool) -> CheatSta
     let cfg = read_cfg(&p.cfg);
     let script = fs::read(&p.script).ok();
     let rpg = e.id == "rpg-maker";
-    let framework_ok = rpg || framework_ok;
-    let installed = script.is_some() && (!rpg || p.script.parent().and_then(Path::parent).is_some_and(crate::rpg_party::enabled));
+    // Memory-engine games: Hilt runs the script itself, nothing goes into the game folder.
+    let framework_ok = rpg || e.in_hilt() || framework_ok;
+    let installed = e.in_hilt()
+        || (script.is_some() && (!rpg || p.script.parent().and_then(Path::parent).is_some_and(crate::rpg_party::enabled)));
     let outdated = match (&script, e.ext()) {
+        _ if e.in_hilt() => false,
         (None, _) => false,
         (Some(b), ".dll") => payload(g, e).map(|want| *b != want).unwrap_or(false),
         (Some(b), _) => String::from_utf8_lossy(b).replace("\r\n", "\n") != g.script,
@@ -243,6 +270,7 @@ pub fn state(dir: &Path, known_id: Option<&str>, framework_ok: bool) -> CheatSta
         supported: true,
         framework: e.framework.clone(),
         framework_ok,
+        in_hilt: e.in_hilt(),
         script_path: p.script_rel,
         reload_hint: e.reload_hint.clone(),
         menu_hint: e.menu_hint.clone(),
@@ -271,6 +299,8 @@ pub fn state(dir: &Path, known_id: Option<&str>, framework_ok: bool) -> CheatSta
                     Control::Number | Control::Slider => (value_of(c, &cfg) - default_value(c)).abs() > 1e-9,
                     Control::Button => false,
                 },
+                report: None,
+                report_old_build: false,
             })
             .collect(),
         values: status.get("values").cloned().unwrap_or(Value::Null),
@@ -299,6 +329,12 @@ pub fn install(dir: &Path, known_id: Option<&str>) -> Result<(), String> {
         }
         return Ok(());
     }
+    if e.in_hilt() {
+        if !p.cfg.exists() {
+            write_cfg(&p.cfg, &g.cheats, &BTreeMap::new()).map_err(|e| e.to_string())?;
+        }
+        return Ok(());
+    }
     // A game-specific script replaces the engine pack's (both would fight over cheats.ini).
     if let Some(pack) = e.pack.as_ref().filter(|pk| pk.install_as != g.install_as) {
         let old = dir.join(&e.script_dir).join(&pack.install_as);
@@ -315,6 +351,9 @@ pub fn install(dir: &Path, known_id: Option<&str>) -> Result<(), String> {
 
 pub fn uninstall(dir: &Path, known_id: Option<&str>) -> Result<(), String> {
     let (g, e) = need(dir, known_id)?;
+    if e.in_hilt() {
+        return Ok(());
+    }
     let p = paths(dir, g, e);
     let _lock = if e.id == "rpg-maker" { Some(crate::rpg_party::REGISTRY_EDIT.lock().map_err(|e| e.to_string())?) } else { None };
     if e.id == "rpg-maker" {
@@ -366,6 +405,38 @@ pub fn all_off(dir: &Path, known_id: Option<&str>) -> Result<(), String> {
         }
     }
     write_cfg(&p.cfg, &g.cheats, &map).map_err(|e| e.to_string())
+}
+
+// ---------- for Hilt's own memory-engine runner (memrun.rs) ----------
+
+/// Every cheat's current value (clamped), plus `hotkeys` (1 = in-game keys on).
+pub fn values(dir: &Path, known_id: Option<&str>) -> BTreeMap<String, f64> {
+    let Some((g, e)) = entry(dir, known_id) else { return BTreeMap::new() };
+    let map = read_cfg(&paths(dir, g, e).cfg);
+    let mut out: BTreeMap<String, f64> = g.cheats.iter().map(|c| (c.id.clone(), value_of(c, &map))).collect();
+    out.insert("hotkeys".into(), if map.get("hotkeys").map(|v| v == "1").unwrap_or(true) { 1.0 } else { 0.0 });
+    out
+}
+
+/// A cheat's hotkey was pressed in game: flip a toggle, press a button, or step a number or
+/// slider up (down with Shift).
+pub fn hotkey(dir: &Path, known_id: Option<&str>, key: &str, shift: bool) -> Result<(), String> {
+    let (g, e) = need(dir, known_id)?;
+    let c = g.cheats.iter().find(|c| c.id == key).ok_or("Unknown cheat.")?;
+    let map = read_cfg(&paths(dir, g, e).cfg);
+    let v = value_of(c, &map);
+    match (c.control, &c.args) {
+        (Control::Toggle, _) => set(dir, known_id, key, v == 0.0),
+        (Control::Button, _) => set_value(dir, known_id, key, 1.0),
+        (_, Some(a)) => set_value(dir, known_id, key, if shift { v - a.step } else { v + a.step }),
+        (_, None) => Ok(()),
+    }
+}
+
+/// Where the runner writes what the script reported (the same file in-game scripts write).
+pub fn status_path(dir: &Path, known_id: Option<&str>) -> Option<PathBuf> {
+    let (g, e) = entry(dir, known_id)?;
+    Some(paths(dir, g, e).status)
 }
 
 #[cfg(test)]
@@ -527,5 +598,105 @@ mod tests {
         assert!(!state(&d, Some("other-game"), true).supported);
         assert!(install(&d, None).is_err());
         let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn memory_engine_game_installs_nothing_and_takes_hotkeys() {
+        let d = tempfile::tempdir().unwrap();
+        fs::write(d.path().join("sekiro.exe"), b"").unwrap();
+        let (g, e) = entry(d.path(), None).expect("found by exe");
+        assert_eq!((g.id.as_str(), e.id.as_str()), ("sekiro", "memory"));
+        assert!(e.in_hilt());
+        let s = state(d.path(), None, false);
+        assert!(s.supported && s.installed && s.framework_ok && !s.outdated);
+        install(d.path(), None).unwrap();
+        assert!(!d.path().join("hilt/cheats.lua").exists(), "the script stays in Hilt");
+        hotkey(d.path(), None, "inf_items", false).unwrap();
+        hotkey(d.path(), None, "game_speed", false).unwrap();
+        hotkey(d.path(), None, "game_speed", false).unwrap();
+        hotkey(d.path(), None, "player_speed", true).unwrap();
+        let v = values(d.path(), None);
+        assert_eq!((v["inf_items"], v["game_speed"], v["player_speed"], v["hotkeys"]), (1.0, 1.2, 0.9, 1.0));
+        hotkey(d.path(), None, "inf_items", false).unwrap();
+        assert_eq!(values(d.path(), None)["inf_items"], 0.0);
+        assert!(status_path(d.path(), None).unwrap().ends_with("hilt/cheats_status.json"));
+        uninstall(d.path(), None).unwrap();
+    }
+
+    /// Map a PE file the way Windows loads it (headers + sections at their RVAs).
+    fn map_pe(file: &[u8]) -> Vec<u8> {
+        let u16_at = |o: usize| u16::from_le_bytes([file[o], file[o + 1]]) as usize;
+        let u32_at = |o: usize| u32::from_le_bytes(file[o..o + 4].try_into().unwrap()) as usize;
+        let pe = u32_at(0x3C);
+        let (nsec, opt) = (u16_at(pe + 6), u16_at(pe + 20));
+        let size_of_image = u32_at(pe + 24 + 56);
+        let headers = u32_at(pe + 24 + 60);
+        let mut img = vec![0u8; size_of_image];
+        img[..headers].copy_from_slice(&file[..headers]);
+        for i in 0..nsec {
+            let s = pe + 24 + opt + i * 40;
+            let (va, raw_size, raw) = (u32_at(s + 12), u32_at(s + 16), u32_at(s + 20));
+            let n = raw_size.min(file.len().saturating_sub(raw)).min(size_of_image - va);
+            img[va..va + n].copy_from_slice(&file[raw..raw + n]);
+        }
+        img
+    }
+
+    /// The Sekiro script against the user's real sekiro.exe, mapped into a fake process: every
+    /// pattern must be found, and the switches must land on the addresses the research found for
+    /// v1.06. Skipped when the exe isn't on this PC (set HILT_SEKIRO_EXE to point at it).
+    #[test]
+    fn sekiro_script_against_the_real_exe() {
+        let path = std::env::var("HILT_SEKIRO_EXE").unwrap_or_else(|_| r"C:\Users\Nilansh\Desktop\Sekiro\sekiro.exe".into());
+        let Ok(file) = fs::read(&path) else {
+            eprintln!("skipped: {path} not found");
+            return;
+        };
+        let base = 0x1_4000_0000u64;
+        let mut img = map_pe(&file);
+        // A player object behind WorldChrMan, as in game, so the player-speed chain resolves:
+        // [wcm]+0x88 -> player; player+0x1FF8 -> modules; modules+0x28 -> behaviour; +0xD00 speed.
+        let (wcm, player, modules, behave) = (0x3D7A1E0usize, 0x10_0000u64, 0x20_0000u64, 0x30_0000u64);
+        let fake_obj = 0x40_0000u64;
+        img[wcm..wcm + 8].copy_from_slice(&fake_obj.to_le_bytes());
+        let mut extra = vec![(fake_obj, vec![0u8; 0x100]), (player, vec![0u8; 0x2000]), (modules, vec![0u8; 0x40]), (behave, vec![0u8; 0xD10])];
+        extra[0].1[0x88..0x90].copy_from_slice(&player.to_le_bytes());
+        extra[1].1[0x1FF8..0x2000].copy_from_slice(&modules.to_le_bytes());
+        extra[2].1[0x28..0x30].copy_from_slice(&behave.to_le_bytes());
+        extra[3].1[0xD00..0xD04].copy_from_slice(&1.0f32.to_le_bytes());
+
+        let g = catalog().game("sekiro").unwrap();
+        let size = img.len() as u64;
+        let mut regions = vec![(base, img)];
+        regions.extend(extra);
+        let mem = std::rc::Rc::new(hilt_core::memory::FakeMem::with(regions).module("sekiro.exe", base, size));
+        let byte = |a: u64| {
+            let mut b = [0u8; 1];
+            assert!(hilt_core::memory::Mem::read(&*mem, a, &mut b));
+            b[0]
+        };
+        let mut r = hilt_core::memscript::Runner::new(&g.script, Box::new(mem.clone())).unwrap();
+        assert_eq!(r.unsupported, None);
+        let mut cfg: BTreeMap<String, f64> = g.cheats.iter().map(|c| (c.id.clone(), default_value(c))).collect();
+        let s = r.tick(&cfg);
+        assert!(s.in_game && s.errors.is_empty(), "{s:?}");
+        assert_eq!(s.values["player_speed"], serde_json::json!(1.0));
+        cfg.insert("inf_items".into(), 1.0);
+        cfg.insert("stealth".into(), 1.0);
+        cfg.insert("player_speed".into(), 1.5);
+        let s = r.tick(&cfg);
+        assert!(s.errors.is_empty(), "{s:?}");
+        assert_eq!(s.values["player_speed"], serde_json::json!(1.5));
+        // The switches landed on the v1.06 addresses from the research (practice tool table).
+        let flags = base + 0x3D7A369;
+        assert_eq!((byte(flags), byte(flags + 6), byte(flags + 7)), (1, 1, 1));
+        assert_eq!((byte(flags - 3), byte(flags + 1)), (0, 0), "other switches untouched");
+        cfg.insert("inf_items".into(), 0.0);
+        cfg.insert("player_speed".into(), 1.0);
+        let s = r.tick(&cfg);
+        assert_eq!(s.values["player_speed"], serde_json::json!(1.0), "back to normal");
+        assert_eq!(byte(flags), 0, "switch put back");
+        r.stop();
+        assert_eq!((byte(flags + 6), byte(flags + 7)), (0, 0), "stop puts every switch back");
     }
 }

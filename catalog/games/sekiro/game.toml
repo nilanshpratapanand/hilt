@@ -1,0 +1,9 @@
+id = "sekiro"
+name = "Sekiro: Shadows Die Twice"
+engine = "memory"
+exe = ["sekiro.exe"]
+steam_app_id = 814380
+nexus_domain = "sekiro"
+anti_cheat = "none"
+script = "cheats.lua"
+install_as = "cheats.lua"

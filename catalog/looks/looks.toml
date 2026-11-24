@@ -1,0 +1,28 @@
+# Hilt's own ReShade presets. They use only ReShade's standard shaders (SweetFX by CeeJay.dk,
+# installed from ReShade's own package list), so they work in any DirectX or OpenGL game.
+# Parameter names were read from SweetFX's .fx files (CAS, Vibrance, Curves, Tonemap,
+# LiftGammaGain, Vignette, FilmGrain, DPX, Technicolor2).
+
+[[look]]
+id = "clarity"
+file = "Hilt Clarity.ini"
+title = "Clarity"
+description = "Sharper detail and a touch more colour. Barely costs any frames."
+
+[[look]]
+id = "vivid"
+file = "Hilt Vivid.ini"
+title = "Vivid"
+description = "Richer colour and deeper contrast for games that look washed out."
+
+[[look]]
+id = "cinematic"
+file = "Hilt Cinematic.ini"
+title = "Cinematic"
+description = "Warm highlights, cool shadows, a soft vignette and light film grain."
+
+[[look]]
+id = "film"
+file = "Hilt Film.ini"
+title = "Film"
+description = "A printed-film look: gentle colour grade, grain and darker edges."

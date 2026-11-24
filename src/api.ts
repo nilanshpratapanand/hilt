@@ -151,12 +151,18 @@ export interface CheatRow {
   /** Toggle 0/1, number/slider value, button press count. */
   value: number;
   on: boolean;
+  /** The player's own mark after trying it in game. */
+  report: 'works' | 'broken' | null;
+  /** That mark was made on a different game build. */
+  report_old_build: boolean;
 }
 
 export interface CheatState {
   supported: boolean;
   framework: string;
   framework_ok: boolean;
+  /** Hilt runs these cheats itself (memory engine): nothing is installed into the game. */
+  in_hilt: boolean;
   script_path: string;
   reload_hint: string;
   menu_hint: string;
@@ -180,6 +186,9 @@ export const api = {
   cancelDetect: () => invoke<void>('cancel_detect'),
   addGame: (exe: string, name?: string) => invoke<string>('add_game', { exe, name: name ?? null }),
   removeGame: (id: string) => invoke<void>('remove_game', { id }),
+  uninstallInfo: (id: string) =>
+    invoke<{ name: string; folder: string; plan: { kind: 'steam'; app_id: number } | { kind: 'uninstaller'; exe: string } | { kind: 'folder'; path: string; bytes: number; download: boolean } }>('uninstall_info', { id }),
+  uninstallGame: (id: string) => invoke<string>('uninstall_game', { id }),
   gameView: (id: string) => invoke<GameView>('game_view', { id }),
   gameArt: (id: string) => invoke<Art>('game_art', { id }),
   importMods: (id: string, paths: string[]) => invoke<ImportOutcome[]>('import_mods', { id, paths }),
@@ -200,6 +209,10 @@ export const api = {
   setRefOption: (id: string, key: string, value: boolean) =>
     invoke<GameView>('set_ref_option', { id, key, value }),
   launchGame: (id: string) => invoke<void>('launch_game', { id }),
+  saves: (id:string, action:'list'|'backup'|'restore', backup?:string) =>
+    invoke<{name:string;when:string}[]>('game_saves',{id,action,backup:backup??null}),
+  gameRunning: (id: string) => invoke<boolean>('game_running', { id }),
+  stopGame: (id: string) => invoke<void>('stop_game', { id }),
   openGameFolder: (id: string) => invoke<void>('open_game_folder', { id }),
   openModFolder: (id: string, modId: string) => invoke<void>('open_mod_folder', { id, modId }),
   fluffyArchives: (id: string) => invoke<FoundArchive[]>('fluffy_archives', { id }),
@@ -208,4 +221,5 @@ export const api = {
   removeCheats: (id: string) => invoke<CheatState>('remove_cheats', { id }),
   setCheat: (id: string, key: string, on: boolean) => invoke<CheatState>('set_cheat', { id, key, on }),
   setCheatValue: (id: string, key: string, value: number) => invoke<CheatState>('set_cheat_value', { id, key, value }),
+  reportCheat: (id: string, key: string, result: 'works' | 'broken' | null) => invoke<CheatState>('report_cheat', { id, key, result }),
 };

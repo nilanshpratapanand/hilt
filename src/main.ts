@@ -1,16 +1,21 @@
 import '@fontsource-variable/plus-jakarta-sans';
 import './styles.css';
-import { assistQuery, mountAssist } from './assist-library';
+import { captureDownload, downloadQuery, initDownloads, mountDownloads, refreshDownloads } from './downloads';
+import { assistQuery, mountAssist, searchGameAcrossCollections } from './assist-library';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { listen } from '@tauri-apps/api/event';
 import { open } from '@tauri-apps/plugin-dialog';
 import { api, type Art, type CheatRow, type CheatState, type Detected, type DetectSource, type Engine, type FoundArchive, type GameView, type Group, type ModView, type Overview, type ReshadeView } from './api';
 import { icon, mark, type IconName } from './icons';
+import { initMarket, installReshade, marketClick, marketHtml } from './looks-market';
+import './cheat-reports.css';
+import './motion.css';
+import { initSfx, play, setMuted, sfxMuted } from './sfx';
 
 // ---------------- state ----------------
 
-type Page = { kind: 'library' } | { kind: 'assist' } | { kind: 'game'; id: string };
+type Page = { kind: 'library' } | { kind: 'assist' } | { kind: 'downloads' } | { kind: 'game'; id: string };
 
 const S = {
   overview: { games: [], selected: null } as Overview,
@@ -24,6 +29,8 @@ const S = {
   detecting: false,
   selectedMod: null as string | null,
   search: '',
+  libraryQuery: '',
+  libraryFilter: 'all',
   collapsed: new Set<string>(),
   busy: new Set<string>(),
   tab: 'mods' as 'mods' | 'cheats' | 'looks',
@@ -48,6 +55,7 @@ function errText(e: unknown): string {
 function toast(msg: string, kind: 'ok' | 'warn' | 'error' = 'ok') {
   const el = document.createElement('div');
   el.className = `toast ${kind}`;
+  play(kind === 'error' ? 'error' : 'ok');
   const ic: IconName = kind === 'ok' ? 'ok' : kind === 'warn' ? 'warn' : 'no';
   el.innerHTML = `${icon(ic, 18)}<span>${h(msg)}</span>`;
   $('#toasts').appendChild(el);
@@ -72,6 +80,7 @@ function showMenu(anchor: HTMLElement, items: MenuItem[]) {
     ${items.map((it, i) => `<button class="menu-item ${it.danger ? 'danger' : ''}" data-i="${i}">${icon(it.icon, 16)}${h(it.label)}</button>`).join('')}
   </div>`;
   root.classList.add('open');
+  play('open');
   const close = () => {
     root.classList.remove('open');
     root.innerHTML = '';
@@ -109,10 +118,14 @@ function modal(title: string, body: string, actions: ModalAction[]): Promise<{ v
           .join('')}</div>
       </div>`;
     root.classList.add('open');
+    play('open');
     const done = (v: string | null) => {
+      if (v === null || v === '__close' || v === 'cancel') play('close');
       const form = root.querySelector<HTMLElement>('.modal-body')!;
       root.classList.remove('open');
-      setTimeout(() => (root.innerHTML = ''), 150);
+      setTimeout(() => {
+        if (root.querySelector('.modal-body') === form && !root.classList.contains('open')) root.innerHTML = '';
+      }, 150);
       document.removeEventListener('keydown', onKey);
       resolve(v === null || v === '__close' ? null : { value: v, form });
     };
@@ -136,6 +149,7 @@ async function go(p: Page, push = true) {
   }
   S.page = p;
   S.selectedMod = null;
+  enter = true;
   if (p.kind === 'game') {
     await api.selectGame(p.id).catch(() => {});
     await loadGame(p.id);
@@ -157,6 +171,7 @@ async function loadGame(id: string) {
       api.cheatState(id).catch(() => null),
       api.reshadeState(id).catch(() => null),
     ]);
+    if (S.page.kind !== 'game' || S.page.id !== id) return;
     S.view = view;
     S.looks = looks;
     S.fluffy = fluffy;
@@ -169,6 +184,7 @@ async function loadGame(id: string) {
     S.cheats = cheats;
     if (!S.art[id]) S.art[id] = await api.gameArt(id).catch(() => ({ wallpaper: null, logo: null, cover: null, header: null }));
   } catch (e) {
+    if (S.page.kind !== 'game' || S.page.id !== id) return;
     toast(errText(e), 'error');
     S.view = null;
   }
@@ -194,6 +210,14 @@ function renderChrome() {
   $('[data-win="max"]').innerHTML = icon('square', 13);
   $('[data-win="close"]').innerHTML = icon('x', 17);
   $('.drop-ic').innerHTML = icon('upload', 30);
+  sfxButton();
+}
+
+function sfxButton() {
+  const b = $('[data-sfx]');
+  b.innerHTML = icon(sfxMuted() ? 'mute' : 'volume', 18);
+  b.title = sfxMuted() ? 'Sounds off' : 'Sounds on';
+  b.setAttribute('aria-pressed', String(!sfxMuted()));
 }
 
 function updateArrows() {
@@ -232,6 +256,7 @@ function renderSidebar() {
     }
     <nav class="side-nav">
       <button class="side-link ${S.page.kind === 'library' ? 'active' : ''}" data-action="home">${icon('library', 21)}<span>Library</span></button>
+      <button class="side-link ${S.page.kind === 'downloads' ? 'active' : ''}" data-action="downloads">${icon('download', 21)}<span>Downloads</span></button>
       <button class="side-link ${S.page.kind === 'assist' ? 'active' : ''}" data-action="assist-library">${icon('zap', 21)}<span>Cheat library</span></button>
       <button class="side-link" data-action="add-game">${icon('plus', 21)}<span>Add game</span></button>
     </nav>
@@ -307,7 +332,8 @@ function detectRow(d: Detected) {
 // ---------------- render: library page ----------------
 
 function renderLibrary() {
-  const games = S.overview.games;
+  const games = S.overview.games.filter(g => g.name.toLowerCase().includes(S.libraryQuery.toLowerCase())
+    && (S.libraryFilter === 'all' || (S.libraryFilter === 'modded' ? g.mods > 0 : g.enabled > 0)));
   const det = S.detected;
   return `
   <section class="page library">
@@ -318,6 +344,8 @@ function renderLibrary() {
       </div>
       <button class="pill primary" data-action="add-game">${icon('plus', 18)}Add game</button>
     </div>
+    ${S.overview.games.length ? `<nav class="dl-switch lib-filters">${[['all','All games'],['modded','With mods'],['enabled','Mods enabled']].map(([id,name])=>`<button class="pill ${S.libraryFilter===id?'white':'ghost'} sm" data-action="library-filter" data-id="${id}">${name}</button>`).join('')}</nav>`:''}
+    ${S.overview.games.length && !games.length ? '<div class="empty-line">No games match this filter.</div>' : ''}
     ${
       games.length
         ? `<div class="game-grid">${games
@@ -391,6 +419,7 @@ function renderGame() {
   const v = S.view;
   if (!v) return `<section class="page"><div class="loading">${icon('spinner', 28, 'spin')}</div></section>`;
   const art = S.art[v.id];
+  const stopping = S.busy.has('stop:' + v.id);
   const q = S.search.trim().toLowerCase();
   const mods = q ? v.mods.filter((m) => m.name.toLowerCase().includes(q) || m.source.toLowerCase().includes(q)) : v.mods;
   const sel = v.mods.find((m) => m.id === S.selectedMod) ?? null;
@@ -437,7 +466,9 @@ function renderGame() {
           <div class="hero-actions">
             <button class="pill white" data-action="install">${icon('folderPlus', 19)}Install mod</button>
             <div class="pill-group">
-              <button class="pill dark" data-action="play" ${v.running ? 'disabled' : ''}>${icon('play', 17)}${v.running ? 'Running' : 'Play'}</button>
+              ${v.running || stopping
+                ? `<button class="pill dark" data-action="stop-game" ${stopping ? 'disabled' : ''}>${icon(stopping ? 'spinner' : 'square', 17, stopping ? 'spin' : '')}${stopping ? 'Stopping…' : 'Stop game'}</button>`
+                : `<button class="pill dark" data-action="play">${icon('play', 17)}Play</button>`}
               <button class="pill dark icon-only" data-action="game-menu" title="More">${icon('chevronDown', 18)}</button>
             </div>
           </div>
@@ -636,7 +667,28 @@ function cheatBanner(cs: CheatState): string {
   if (cs.live) {
     return `<div class="live-pill"><span class="dot"></span>Game is open. Load a save and cheats switch on.</div>`;
   }
+  if (S.view?.running) {
+    const what = cs.in_hilt ? 'Hilt is connecting to it' : 'Waiting for the cheat engine';
+    return `<div class="live-pill"><span class="dot"></span>Game is running. ${what}.</div>`;
+  }
   return `<div class="live-pill off"><span class="dot"></span>Game isn't running. Set your cheats now; they apply when you load in.</div>`;
+}
+
+/** Checked in game: the player's own ✓ / ✗ after trying the cheat. Clicking the mark clears it. */
+function checkMark(c: CheatRow): string {
+  const old = c.report_old_build ? ' · older game version' : '';
+  const clear = `data-action="cheat-report" data-key="${h(c.id)}" data-result=""`;
+  if (c.report === 'works') {
+    return `<button class="chip works" ${clear} title="You checked this in game${old ? ' on an older game version' : ''}. Click to clear.">${icon('check', 13)}Works${old}</button>`;
+  }
+  if (c.report === 'broken') {
+    return `<button class="chip broken" ${clear} title="You marked this as not working${old ? ' on an older game version' : ''}. Click to clear.">${icon('x', 13)}Not working${old}</button>`;
+  }
+  const ask = `<span class="mark-ask">
+      <button class="mark-btn yes" data-action="cheat-report" data-key="${h(c.id)}" data-result="works" title="I tried it in game and it works">${icon('check', 14)}</button>
+      <button class="mark-btn no" data-action="cheat-report" data-key="${h(c.id)}" data-result="broken" title="I tried it in game and it doesn't work">${icon('x', 14)}</button>
+    </span>`;
+  return `${c.verified ? '' : `<span class="chip untested" title="Not checked in game yet. Try it, then tick ✓ or ✗.">untested</span>`}${ask}`;
 }
 
 function cheatRow(cs: CheatState, c: CheatRow): string {
@@ -646,7 +698,7 @@ function cheatRow(cs: CheatState, c: CheatRow): string {
     <span class="row-bolt">${icon('zap', 16)}</span>
     <span class="row-name">${h(c.label)}</span>
     <span class="row-info" title="${h(tip)}">${icon('info', 15)}</span>
-    ${c.verified ? '' : `<span class="chip untested" title="Not checked in game yet">untested</span>`}
+    ${checkMark(c)}
     <span class="grow"></span>
     ${readout ? `<span class="readout">${h(readout)}</span>` : ''}
     ${cheatControl(cs, c)}
@@ -662,7 +714,7 @@ function num(v: number) {
 function keyChips(c: CheatRow) {
   if (!c.key) return '';
   if (c.control === 'number' || c.control === 'slider') {
-    return `<span class="chip key" title="Step up">${icon('plus', 12)}${h(c.key)}</span><span class="chip key" title="Shift + ${h(c.key)}: step down">${icon('minus', 12)}⇧${h(c.key)}</span>`;
+    return `<span class="chip key pair" title="${h(c.key)} steps up, Shift + ${h(c.key)} steps down">${h(c.key)}<i>±</i></span>`;
   }
   return `<span class="chip key">${h(c.key)}</span>`;
 }
@@ -746,13 +798,10 @@ function noCheats(): string {
 function renderLooks(r: ReshadeView | null): string {
   if (!r) return `<div class="loading">${icon('spinner', 24, 'spin')}</div>`;
   const busy = S.busy.has('looks');
-  const notInstalled = !r.installed
-    ? `<div class="banner">${icon('sparkles', 20)}<div class="grow"><b>ReShade isn't installed in this game.</b>
-        <div class="s">Pick the ReShade_Setup.exe you downloaded from reshade.me. Hilt copies ReShade in as dxgi.dll and can take it out again.</div></div>
-        <button class="pill primary sm" data-action="rs-install" ${busy || r.running ? 'disabled' : ''}>${icon(busy ? 'spinner' : 'download', 15, busy ? 'spin' : '')}Install ReShade…</button></div>`
-    : '';
+  // Marketplace first: one click adds ReShade, the preset and its shaders (no file pickers).
+  const market = S.view ? marketHtml(S.view.id, r.running) : '';
   const actions = `<div class="looks-actions">
-      <button class="pill primary sm" data-action="rs-import" ${busy ? 'disabled' : ''}>${icon('plus', 15)}Add preset…</button>
+      <button class="pill ghost sm" data-action="rs-import" ${busy ? 'disabled' : ''}>${icon('plus', 15)}Add a preset file…</button>
       ${r.nexus_url ? `<button class="pill ghost sm" data-action="rs-nexus">${icon('external', 15)}Find presets on Nexus</button>` : ''}
     </div>`;
   const rows = r.presets
@@ -772,9 +821,9 @@ function renderLooks(r: ReshadeView | null): string {
     })
     .join('');
   const list = r.presets.length
-    ? `<div class="section"><div class="section-head static">${icon('sparkles', 17)}<span class="t">Presets</span><span class="hint">ReShade loads the one in use</span><span class="grow"></span><span class="n">${r.presets.length}</span></div><div class="rows">${rows}</div></div>`
-    : `<button class="dropzone" data-action="rs-import">${icon('upload', 28)}<div class="t">Add a ReShade preset</div><div class="s">Drop a preset .ini, or a .zip/.7z from Nexus with its shaders, anywhere in this window.</div></button>`;
-  return `${notInstalled}${actions}${list}`;
+    ? `<div class="section"><div class="section-head static">${icon('sparkles', 17)}<span class="t">In this game</span><span class="hint">ReShade loads the one in use</span><span class="grow"></span><span class="n">${r.presets.length}</span></div><div class="rows">${rows}</div></div>`
+    : '';
+  return `${market}${list}${actions}`;
 }
 
 function looksCard(r: ReshadeView | null): string {
@@ -837,16 +886,11 @@ async function looksAction(kind: string | undefined) {
     if (!res) return;
     return importLooks(Array.isArray(res) ? res : [res]);
   }
-  let setup: string | null = null;
-  if (kind === 'rs-install') {
-    const res = await open({ multiple: false, title: 'Choose ReShade_Setup.exe', filters: [{ name: 'ReShade setup', extensions: ['exe', 'dll'] }] });
-    if (typeof res !== 'string') return;
-    setup = res;
-  }
   S.busy.add('looks');
   render();
   try {
-    S.looks = kind === 'rs-remove' ? await api.reshadeRemove(v.id) : await api.reshadeInstall(v.id, setup!);
+    // Installing downloads ReShade itself (pinned build from reshade.me), no file to pick.
+    S.looks = kind === 'rs-remove' ? await api.reshadeRemove(v.id) : await installReshade(v.id);
     S.view = await api.gameView(v.id);
     toast(kind === 'rs-remove' ? 'ReShade removed. Your presets and shaders are still in the game folder.' : 'ReShade installed. Press Home in game to open it.');
   } catch (e) {
@@ -864,7 +908,7 @@ function renderCheats(cs: CheatState): string {
   const sections = [...groups]
     .map(
       ([cat, list]) => `<div class="section">
-      <div class="section-head static">${icon('zap', 17)}<span class="t">${h(cat)}</span><span class="hint">Runs inside ${h(cs.framework)}</span><span class="grow"></span><span class="n">${list.filter((c) => c.on).length}/${list.length} on</span></div>
+      <div class="section-head static">${icon('zap', 17)}<span class="t">${h(cat)}</span><span class="hint">${cs.in_hilt ? 'Run by Hilt while the game is open' : `Runs inside ${h(cs.framework)}`}</span><span class="grow"></span><span class="n">${list.filter((c) => c.on).length}/${list.length} on</span></div>
       <div class="rows">${list.map((c) => cheatRow(cs, c)).join('')}</div>
     </div>`,
     )
@@ -886,25 +930,62 @@ function cheatInfoCard(cs: CheatState): string {
       <div class="st-row toggle"><span class="st-label">Hotkeys<span class="help">${h(hotkeyRange(cs))} work in game</span></span>
         ${seg(cs.hotkeys, 'data-cheat="hotkeys"', S.busy.has('cheat:hotkeys'), !cs.installed)}</div>
       ${cs.menu_hint ? `<div class="st-row"><span class="st-label">In-game menu</span><span class="st-val">${h(cs.menu_hint)}</span></div>` : ''}
-      <div class="st-row"><span class="st-label">Checked in game</span><span class="st-val">${cs.cheats.filter((c) => c.verified).length} of ${cs.cheats.length}</span></div>
+      <div class="st-row"><span class="st-label">Checked in game</span><span class="st-val">${cs.cheats.filter((c) => c.report === 'works' || (c.verified && c.report !== 'broken')).length} of ${cs.cheats.length}</span></div>
     </div>
-    <p class="desc small">Hilt's own cheats, written for this game. They change values only while the game runs and never touch your save files directly. Turning a cheat off stops it straight away. Cheats marked untested haven't been confirmed in game yet.</p>
-    ${cs.installed ? `<button class="pill ghost sm danger" data-action="remove-cheats">${icon('trash', 15)}Remove cheat engine</button>` : ''}
+    <p class="desc small">Hilt's own cheats, written for this game. They change values only while the game runs and never touch your save files directly. Turning a cheat off stops it straight away. Tried one in game? Tick ✓ if it works or ✗ if it doesn't; that's what marks it as checked.</p>
+    ${cs.in_hilt ? `<p class="desc small">Nothing is added to the game folder: Hilt changes the running game directly and puts everything back when you close Hilt or turn a cheat off.</p>` : ''}
+    ${cs.installed && !cs.in_hilt ? `<button class="pill ghost sm danger" data-action="remove-cheats">${icon('trash', 15)}Remove cheat engine</button>` : ''}
   </div>`;
 }
 
+let enter = true;
+let enterTimer = 0;
 function render() {
+  const main = $('#main');
+  if (enter) {
+    enter = false;
+    main.classList.remove('enter');
+    void main.offsetWidth; // restart the entrance animation
+    main.classList.add('enter');
+    clearTimeout(enterTimer);
+    enterTimer = window.setTimeout(() => main.classList.remove('enter'), 700);
+    main.scrollTop = 0;
+  }
   renderSidebar();
   if (S.page.kind === 'assist') mountAssist();
+  else if (S.page.kind === 'downloads') mountDownloads();
   else $('#main').innerHTML = S.page.kind === 'library' ? renderLibrary() : renderGame();
   const search = $<HTMLInputElement>('#search');
-  search.disabled = S.page.kind === 'library';
-  search.value = S.page.kind === 'assist' ? assistQuery() : S.search;
-  search.placeholder = S.page.kind === 'assist' ? 'Search games and cheat names' : S.page.kind === 'game' ? 'Search mods' : 'Open a game to search its mods';
+  search.disabled = false;
+  search.value = S.page.kind === 'library' ? S.libraryQuery : S.page.kind === 'downloads' ? downloadQuery() : S.page.kind === 'assist' ? assistQuery() : S.search;
+  search.placeholder = S.page.kind === 'downloads' ? 'Search your sources' : S.page.kind === 'assist' ? 'Search games and cheat names' : S.page.kind === 'game' ? (S.tab === 'cheats' ? 'Search cheats' : S.tab === 'looks' ? 'Search presets' : 'Search mods') : 'Search library';
   updateArrows();
 }
 
 // ---------------- actions ----------------
+
+async function stopGame() {
+  const game = S.view;
+  if (!game?.running || S.busy.has('stop:' + game.id)) return;
+  const result = await modal(`Stop ${game.name}?`, '<p>This will force the game to close. Unsaved progress may be lost.</p>', [
+    { label: 'Cancel', value: 'cancel' },
+    { label: 'Stop game', value: 'stop', style: 'danger' },
+  ]);
+  if (result?.value !== 'stop') return;
+  const key = 'stop:' + game.id;
+  S.busy.add(key);
+  render();
+  try {
+    await api.stopGame(game.id);
+    toast(`${game.name} stopped.`);
+  } catch (e) {
+    toast(errText(e), 'error');
+  } finally {
+    if (S.page.kind === 'game' && S.page.id === game.id) await loadGame(game.id);
+    S.busy.delete(key);
+    if (S.page.kind === 'game' && S.page.id === game.id) render();
+  }
+}
 
 async function installFlow(paths?: string[]) {
   if (S.page.kind !== 'game') {
@@ -1105,6 +1186,22 @@ setInterval(async () => {
   }
 }, 1500);
 
+// Track external launches and exits even for games without a cheat engine.
+setInterval(async () => {
+  const view = S.view;
+  if (!view || S.page.kind !== 'game' || S.page.id !== view.id || document.hidden || S.busy.size) return;
+  try {
+    const running = await api.gameRunning(view.id);
+    if (S.view === view && S.page.kind === 'game' && S.page.id === view.id && !S.busy.size && running !== view.running) {
+      view.running = running;
+      if (S.looks) S.looks.running = running;
+      render();
+    }
+  } catch {
+    /* retry on the next tick */
+  }
+}, 2000);
+
 async function addGameFromExe(exe: string, name?: string) {
   try {
     const id = await api.addGame(exe, name);
@@ -1135,8 +1232,10 @@ function gameMenu(anchor: HTMLElement) {
   const id = S.page.id;
   showMenu(anchor, [
     { label: 'Open game folder', icon: 'folderOpen', run: () => api.openGameFolder(id).catch((e) => toast(errText(e), 'error')) },
+    { label: 'Save backups…', icon: 'archive', run: () => saveBackups(id) },
     { label: 'Import a mod folder…', icon: 'folderPlus', run: () => importFolder() },
     { label: 'Refresh', icon: 'refresh', run: () => refresh() },
+    { label: 'Uninstall game…', icon: 'trash', danger: true, run: () => uninstallGame(id) },
     {
       label: 'Remove game from Hilt',
       icon: 'trash',
@@ -1161,6 +1260,70 @@ function gameMenu(anchor: HTMLElement) {
       },
     },
   ]);
+}
+
+function sizeText(n: number) {
+  const i = Math.min(4, Math.floor(Math.log(Math.max(n, 1)) / Math.log(1024)));
+  return (n / 1024 ** i).toFixed(i > 2 ? 2 : 0) + ' ' + ['B', 'KB', 'MB', 'GB', 'TB'][i];
+}
+
+async function uninstallGame(id: string) {
+  let info: Awaited<ReturnType<typeof api.uninstallInfo>>;
+  try {
+    info = await api.uninstallInfo(id);
+  } catch (e) {
+    return toast(errText(e), 'error');
+  }
+  const p = info.plan;
+  const body =
+    p.kind === 'steam'
+      ? `<p>${h(info.name)} was installed by Steam, so Steam removes it. Steam will ask you to confirm.</p>`
+      : p.kind === 'uninstaller'
+        ? `<p>${h(info.name)} has its own uninstaller. Hilt starts it and removes the game from the library when it's done.</p><p class="mono">${h(p.exe)}</p>`
+        : `<p>This folder goes to the Recycle Bin${p.bytes ? ` (${sizeText(p.bytes)})` : ''}${p.download ? ', including the files Hilt downloaded' : ''}. Saves kept in Documents or AppData aren't touched.</p><p class="mono">${h(p.path)}</p>`;
+  const r = await modal(`Uninstall ${info.name}?`, body, [
+    { label: 'Cancel', value: 'cancel' },
+    { label: p.kind === 'steam' ? 'Open Steam' : 'Uninstall', value: 'ok', style: 'danger' },
+  ]);
+  if (!r || r.value !== 'ok') return;
+  try {
+    toast(p.kind === 'folder' ? 'Moving to the Recycle Bin…' : 'Starting the uninstaller…');
+    const msg = await api.uninstallGame(id);
+    toast(msg);
+    await loadOverview();
+    if (!S.overview.games.some((g) => g.id === id)) await go({ kind: 'library' });
+    else render();
+  } catch (e) {
+    toast(errText(e), 'error');
+  }
+}
+
+async function saveBackups(id: string) {
+  const game = S.overview.games.find(g => g.id === id);
+  if (!game || S.busy.has('saves')) return;
+  S.busy.add('saves');
+  try {
+    const backups = await api.saves(id, 'list');
+    const choice = await modal(`Save backups · ${game.name}`, backups.length
+      ? `<label>Backup to restore <select id="save-version">${backups.map(b=>`<option value="${h(b.name)}">${h(new Date(b.when).toLocaleString())}</option>`).join('')}</select></label>`
+      : '<p>Back up this game’s saves on this PC. Hilt keeps up to five full backups.</p>', [
+      {label:'Close',value:'close'}, ...(backups.length ? [{label:'Restore…',value:'restore'}] : []),
+      {label:'Back up saves',value:'backup',style:'primary'}
+    ]);
+    if (!choice || choice.value === 'close') return;
+    const selected = choice.form.querySelector<HTMLSelectElement>('#save-version');
+    const version = selected?.value;
+    if (choice.value === 'restore') {
+      const confirm=await modal(`Restore saves for ${game.name}?`,`<p>The backup from ${h(selected?.selectedOptions[0]?.text)} will replace the current saved progress.</p>`,[
+        {label:'Cancel',value:'cancel'},{label:'Restore saves',value:'restore',style:'danger'}
+      ]);
+      if(confirm?.value!=='restore')return;
+    }
+    toast(choice.value==='backup'?'Backing up saves…':'Restoring saves…');
+    await api.saves(id, choice.value==='backup'?'backup':'restore', version);
+    toast(choice.value==='backup'?'Save backup complete.':'Saves restored.');
+  } catch(e) {toast(errText(e),'error');}
+  finally {S.busy.delete('saves');}
 }
 
 async function importFolder() {
@@ -1207,9 +1370,21 @@ document.addEventListener('click', async (e) => {
     e.stopPropagation();
     const segEl = segBtn.closest<HTMLElement>('.seg')!;
     const on = segBtn.dataset.val === 'on';
+    if (!segBtn.classList.contains('sel') && !segEl.classList.contains('disabled')) {
+      play(on ? 'on' : 'off');
+      segEl.querySelectorAll('.seg-opt').forEach((b) => b.classList.toggle('sel', b === segBtn));
+      segBtn.classList.toggle('on', on);
+    }
     if (segEl.dataset.cheat) await toggleCheat(segEl.dataset.cheat, on);
     else if (segEl.dataset.toggle) await toggleMod(segEl.dataset.toggle, on);
     else if (segEl.dataset.ref) await toggleRef(segEl.dataset.ref, on);
+    return;
+  }
+
+  if (t.closest('[data-sfx]')) {
+    setMuted(!sfxMuted());
+    sfxButton();
+    if (!sfxMuted()) play('ok');
     return;
   }
 
@@ -1228,8 +1403,12 @@ document.addEventListener('click', async (e) => {
   switch (a) {
     case 'home':
       return go({ kind: 'library' });
+    case 'downloads':
+      return go({ kind: 'downloads' });
+    case 'library-filter':
+      S.libraryFilter=el.dataset.id??'all';return render();
     case 'assist-library':
-      if (S.page.kind === 'game' && S.view) assistQuery(S.view.name);
+      if (S.page.kind === 'game' && S.view) searchGameAcrossCollections(S.view.name);
       return go({ kind: 'assist' });
     case 'back': {
       const p = S.history.pop();
@@ -1274,12 +1453,13 @@ document.addEventListener('click', async (e) => {
         try {
           await api.launchGame(S.view.id);
           toast('Starting the game…');
-          setTimeout(() => S.page.kind === 'game' && loadGame(S.page.id), 4000);
         } catch (err) {
           toast(errText(err), 'error');
         }
       }
       return;
+    case 'stop-game':
+      return stopGame();
     case 'game-menu':
       return gameMenu(el);
     case 'refresh':
@@ -1334,8 +1514,34 @@ document.addEventListener('click', async (e) => {
       return looksAction(el.dataset.action);
     case 'rs-use':
       return useLook(el.dataset.rel!);
+    case 'lm-apply':
+    case 'lm-filter':
+    case 'lm-refresh':
+    case 'lm-reshade':
+      if (S.view) {
+        const out = await marketClick(el, S.view.id);
+        if (out?.view) {
+          S.looks = out.view;
+          S.view = await api.gameView(S.view.id).catch(() => S.view);
+        }
+        if (out) toast(out.message, out.kind);
+        render();
+      }
+      return;
     case 'rs-nexus':
       if (S.looks?.nexus_url) api.openNexus(S.looks.nexus_url).catch((err) => toast(errText(err), 'error'));
+      return;
+    case 'cheat-report':
+      if (S.view) {
+        const result = el.dataset.result === 'works' || el.dataset.result === 'broken' ? el.dataset.result : null;
+        try {
+          S.cheats = await api.reportCheat(S.view.id, el.dataset.key!, result);
+          if (result === 'broken') toast('Marked as not working. Thanks, that tells Hilt which cheats need fixing.', 'warn');
+        } catch (err) {
+          toast(errText(err), 'error');
+        }
+        render();
+      }
       return;
     case 'install-cheats':
       if (S.view) {
@@ -1368,6 +1574,8 @@ document.addEventListener('click', async (e) => {
 });
 
 $<HTMLInputElement>('#search').addEventListener('input', (e) => {
+  if(S.page.kind==='library'){S.libraryQuery=(e.target as HTMLInputElement).value;$('#main').innerHTML=renderLibrary();return;}
+  if (S.page.kind === 'downloads') { downloadQuery((e.target as HTMLInputElement).value); return; }
   if (S.page.kind === 'assist') { assistQuery((e.target as HTMLInputElement).value); return; }
   S.search = (e.target as HTMLInputElement).value;
   if (S.page.kind === 'game') {
@@ -1400,6 +1608,24 @@ getCurrentWebview()
   .catch(() => {});
 
 // ---------------- start ----------------
+
+async function downloadsChanged() {
+  await loadOverview();
+  renderSidebar();
+  if (S.page.kind === 'library') render();
+  await refreshDownloads();
+}
+initSfx();
+initDownloads(toast, downloadsChanged);
+// Looks marketplace: re-render when its list, thumbnails or apply progress change.
+initMarket(() => {
+  if (S.page.kind === 'game' && S.tab === 'looks') render();
+});
+void listen('downloads-updated', downloadsChanged);
+void listen<Parameters<typeof captureDownload>[0]>('download-link', async ({payload}) => {
+  captureDownload(payload);
+  await go({kind:'downloads'});
+});
 
 (async () => {
   renderChrome();

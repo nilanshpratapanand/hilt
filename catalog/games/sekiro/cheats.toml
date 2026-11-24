@@ -1,0 +1,108 @@
+# Sekiro: Shadows Die Twice (FromSoftware engine, no mod framework): Hilt memory engine.
+# Most switches here are the game's own debug flags (found by scanning sekiro.exe; same
+# addresses as veeenu's sekiro-practice-tool for v1.06). Speeds: uberhalit's FPS Unlock (MIT).
+# Number and slider hotkeys: the key steps the value up, Shift + the key steps it down.
+
+[[cheat]]
+id = "no_death"
+name = "Can't Die"
+category = "Player"
+control = "toggle"
+hotkey = "F1"
+help = "You still take hits, but your health never reaches zero."
+status = "untested"
+notes = "The game's own 'player no dead' debug switch."
+
+[[cheat]]
+id = "one_hit"
+name = "One-Hit Kills"
+category = "Enemies"
+control = "toggle"
+hotkey = "F2"
+help = "Any hit you land kills (bosses still need their deathblows)."
+status = "untested"
+notes = "The game's own 'player exterminate' debug switch."
+
+[[cheat]]
+id = "posture_break"
+name = "Instant Posture Break"
+category = "Enemies"
+control = "toggle"
+hotkey = "F3"
+help = "Your hits fill an enemy's posture straight away, opening a deathblow."
+status = "untested"
+notes = "The game's own 'player exterminate stamina' debug switch (posture is stamina in the engine)."
+
+[[cheat]]
+id = "inf_items"
+name = "Unlimited Items"
+category = "Inventory"
+control = "toggle"
+hotkey = "F4"
+help = "Using a consumable (pellets, gourd seeds, candies, ammo) doesn't use it up."
+status = "untested"
+notes = "The game's own 'no goods consume' debug switch."
+
+[[cheat]]
+id = "inf_emblems"
+name = "Unlimited Spirit Emblems"
+category = "Inventory"
+control = "toggle"
+hotkey = "F5"
+help = "Prosthetic tools and combat arts don't use spirit emblems."
+status = "untested"
+notes = "The game's own 'no resource item consume' debug switch."
+
+[[cheat]]
+id = "inf_revive"
+name = "Unlimited Resurrection"
+category = "Player"
+control = "toggle"
+hotkey = "F6"
+help = "Resurrecting doesn't use up a resurrective power node."
+status = "untested"
+notes = "The game's own 'no revival consume' debug switch."
+
+[[cheat]]
+id = "stealth"
+name = "Better Stealth"
+category = "Player"
+control = "toggle"
+hotkey = "F7"
+help = "Enemies don't see or hear you unless you attack them."
+status = "untested"
+notes = "The game's own 'player hide' and 'player silence' debug switches."
+
+[[cheat]]
+id = "freeze_enemies"
+name = "Freeze Enemy AI"
+category = "Enemies"
+control = "toggle"
+hotkey = "F8"
+help = "Enemies stop thinking: they stand still and don't attack."
+status = "untested"
+notes = "The game's own 'all no update AI' debug switch."
+
+[[cheat]]
+id = "game_speed"
+name = "Game Speed"
+category = "Game"
+control = "slider"
+hotkey = "F9"
+help = "How fast everything runs. 0.5 is half speed, 2 is double. F9 / Shift+F9 step it in game."
+status = "untested"
+notes = "The game's global time scale (also used by the game for slow-motion effects; Hilt leaves those alone)."
+args = { min = 0.1, max = 3.0, step = 0.1, default = 1.0, unit = "x" }
+readout = { type = "number", key = "speed", text = "Game runs at {n}x" }
+
+[[cheat]]
+id = "player_speed"
+name = "Player Speed"
+category = "Player"
+control = "slider"
+hotkey = "F10"
+help = "How fast Wolf moves and attacks, on top of Game Speed. Slow the game and raise this to outpace bosses."
+status = "untested"
+notes = "Wolf's own animation speed: [WorldChrMan]+0x88 -> +0x1FF8 -> +0x28 -> +0xD00."
+args = { min = 0.5, max = 3.0, step = 0.1, default = 1.0, unit = "x" }
+readout = { type = "number", key = "player_speed", text = "Wolf moves at {n}x" }

@@ -51,6 +51,11 @@ function applyFilter() {
 export function assistQuery(value?: string) {
   if(value!==undefined && value!==query) { query=value;applyFilter();refresh(); } return query;
 }
+export function searchGameAcrossCollections(title: string) {
+  group = '';
+  query = title;
+  applyFilter();
+}
 function reveal(file: string) { return invoke<void>('reveal_assist_archive',{relative:file}); }
 function source(url: string) { return invoke<void>('open_assist_source',{url}); }
 function refresh() {

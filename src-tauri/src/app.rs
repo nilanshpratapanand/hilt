@@ -59,7 +59,12 @@ impl AppState {
             .map_err(err)
     }
 
-    fn game(&self, id: &str) -> Res<GameProfile> {
+    /// Every game in the library (for the memory-engine watcher).
+    pub fn games(&self) -> Vec<GameProfile> {
+        self.settings.lock().unwrap().games.clone()
+    }
+
+    pub(crate) fn game(&self, id: &str) -> Res<GameProfile> {
         self.settings
             .lock()
             .unwrap()
@@ -70,7 +75,27 @@ impl AppState {
             .ok_or_else(|| "That game isn't in Hilt any more.".to_string())
     }
 
-    fn game_data(&self, id: &str) -> PathBuf {
+    pub(crate) fn rebase_game(&self, id: &str, old: &Path, new: &Path) -> Res<()> {
+        let mut settings = self.settings.lock().unwrap();
+        let mut next = settings.clone();
+        let game = next.games.iter_mut().find(|g|g.id==id).ok_or("This game is no longer in the library.")?;
+        if game.exe.starts_with(new) { return Ok(()); }
+        let rel=game.exe.strip_prefix(old).map_err(|_|"Only installations managed by this download can be relocated.")?;
+        let exe=new.join(rel);
+        if !exe.is_file(){return Err("The relocated game executable is missing.".into());}
+        game.dir=exe.parent().ok_or("Invalid game path.")?.into();
+        game.exe=exe;
+        self.save(&next)?;
+        *settings=next;
+        Ok(())
+    }
+
+    /// Hilt's own data folder (%APPDATA%\Hilt).
+    pub(crate) fn data_dir(&self) -> &Path {
+        &self.data_dir
+    }
+
+    pub(crate) fn game_data(&self, id: &str) -> PathBuf {
         self.data_dir.join("games").join(id)
     }
 
@@ -78,11 +103,11 @@ impl AppState {
         Library::new(self.game_data(id).join("library"))
     }
 
-    fn state_path(&self, id: &str) -> PathBuf {
+    pub(crate) fn state_path(&self, id: &str) -> PathBuf {
         self.game_data(id).join("state.json")
     }
 
-    fn backups(&self, id: &str) -> PathBuf {
+    pub(crate) fn backups(&self, id: &str) -> PathBuf {
         self.game_data(id).join("backups")
     }
 }
@@ -90,26 +115,23 @@ impl AppState {
 // ---------- helpers ----------
 
 #[cfg(windows)]
-fn hidden(cmd: &mut Command) -> &mut Command {
+pub(crate) fn hidden(cmd: &mut Command) -> &mut Command {
     use std::os::windows::process::CommandExt;
     cmd.creation_flags(0x0800_0000) // CREATE_NO_WINDOW
 }
 #[cfg(not(windows))]
-fn hidden(cmd: &mut Command) -> &mut Command {
+pub(crate) fn hidden(cmd: &mut Command) -> &mut Command {
     cmd
 }
 
-/// Is a process with this exe name running?
-fn is_running(exe: &Path) -> bool {
-    if !cfg!(windows) {
-        return false;
-    }
-    let Some(name) = exe.file_name().map(|n| n.to_string_lossy().into_owned()) else { return false };
-    let out = hidden(Command::new("tasklist").args(["/FI", &format!("IMAGENAME eq {name}"), "/NH", "/FO", "CSV"])).output();
-    match out {
-        Ok(o) => String::from_utf8_lossy(&o.stdout).to_lowercase().contains(&format!("\"{}\"", name.to_lowercase())),
-        Err(_) => false,
-    }
+#[cfg(windows)]
+pub(crate) fn is_running(exe: &Path) -> bool {
+    hilt_core::process::game_is_running(exe)
+}
+
+#[cfg(not(windows))]
+pub(crate) fn is_running(_: &Path) -> bool {
+    false
 }
 
 fn data_url(path: &Path, max_bytes: u64) -> Option<String> {
@@ -127,7 +149,7 @@ fn data_url(path: &Path, max_bytes: u64) -> Option<String> {
     Some(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
 }
 
-fn open_in_explorer(path: &Path) -> Res<()> {
+pub(crate) fn open_in_explorer(path: &Path) -> Res<()> {
     let mut cmd = Command::new(if cfg!(windows) { "explorer" } else { "xdg-open" });
     cmd.arg(path).spawn().map_err(err)?;
     Ok(())
@@ -333,9 +355,7 @@ pub async fn overview(st: State<'_, AppState>) -> Res<Overview> {
 pub async fn select_game(st: State<'_, AppState>, id: Option<String>) -> Res<()> {
     let mut s = st.settings.lock().unwrap();
     s.selected = id;
-    let copy = s.clone();
-    drop(s);
-    st.save(&copy)
+    st.save(&s)
 }
 
 #[derive(Serialize)]
@@ -421,7 +441,10 @@ pub fn cancel_detect(st: State<'_, AppState>) {
 
 #[tauri::command]
 pub async fn add_game(st: State<'_, AppState>, exe: String, name: Option<String>) -> Res<String> {
-    let exe = PathBuf::from(exe);
+    register_game(&st, PathBuf::from(exe), name, true)
+}
+
+pub(crate) fn register_game(st: &AppState, exe: PathBuf, name: Option<String>, select: bool) -> Res<String> {
     let is_exe = exe.extension().map(|e| e.eq_ignore_ascii_case("exe")).unwrap_or(false);
     if !is_exe || !exe.is_file() {
         return Err("Pick the game's .exe file.".into());
@@ -430,10 +453,8 @@ pub async fn add_game(st: State<'_, AppState>, exe: String, name: Option<String>
     let mut s = st.settings.lock().unwrap();
     if let Some(g) = s.games.iter().find(|g| games::same_path(&g.exe, &exe)) {
         let id = g.id.clone();
-        s.selected = Some(id.clone());
-        let copy = s.clone();
-        drop(s);
-        st.save(&copy)?;
+        if select || s.selected.is_none() { s.selected = Some(id.clone()); }
+        st.save(&s)?;
         return Ok(id);
     }
     let known = games::known_by_exe(&exe);
@@ -454,10 +475,8 @@ pub async fn add_game(st: State<'_, AppState>, exe: String, name: Option<String>
         n += 1;
     }
     s.games.push(GameProfile { id: id.clone(), name, exe, dir, known_id: known.map(|k| k.id.to_string()) });
-    s.selected = Some(id.clone());
-    let copy = s.clone();
-    drop(s);
-    st.save(&copy)?;
+    if select || s.selected.is_none() { s.selected = Some(id.clone()); }
+    st.save(&s)?;
     Ok(id)
 }
 
@@ -481,9 +500,17 @@ pub async fn remove_game(st: State<'_, AppState>, id: String) -> Res<()> {
     if s.selected.as_deref() == Some(id.as_str()) {
         s.selected = s.games.first().map(|g| g.id.clone());
     }
-    let copy = s.clone();
-    drop(s);
-    st.save(&copy)
+    st.save(&s)
+}
+
+/// Take a game out of the library without the clean-folder checks (its files are going away).
+pub(crate) fn drop_game(st: &AppState, id: &str) -> Res<()> {
+    let mut s = st.settings.lock().unwrap();
+    s.games.retain(|g| g.id != id);
+    if s.selected.as_deref() == Some(id) {
+        s.selected = s.games.first().map(|g| g.id.clone());
+    }
+    st.save(&s)
 }
 
 /// A game whose folder was deleted (or uninstalled) is dropped from the library. A game on a
@@ -510,9 +537,7 @@ fn prune_missing(st: &AppState) -> Res<()> {
     if s.selected.as_ref().is_some_and(|id| !s.games.iter().any(|g| &g.id == id)) {
         s.selected = s.games.first().map(|g| g.id.clone());
     }
-    let copy = s.clone();
-    drop(s);
-    st.save(&copy)
+    st.save(&s)
 }
 
 /// Mods the user turned on. Frameworks Hilt installed (ids starting with `_`) don't count.
@@ -655,7 +680,7 @@ pub struct Art {
 }
 
 /// The game's Steam app id: its catalog entry, else Steam/emulator files in its folder.
-fn steam_app_id(g: &GameProfile) -> Option<u32> {
+pub(crate) fn steam_app_id(g: &GameProfile) -> Option<u32> {
     crate::cheats::entry(&g.dir, g.known_id.as_deref())
         .and_then(|(game, _)| game.steam_app_id)
         .or_else(|| detect::steam_app_id_of(&g.dir))
@@ -827,6 +852,20 @@ pub async fn launch_game(st: State<'_, AppState>, id: String) -> Res<()> {
 }
 
 #[tauri::command]
+pub async fn game_running(st: State<'_, AppState>, id: String) -> Res<bool> {
+    Ok(is_running(&st.game(&id)?.exe))
+}
+
+#[tauri::command]
+pub async fn stop_game(st: State<'_, AppState>, id: String) -> Res<()> {
+    let game = st.game(&id)?;
+    #[cfg(windows)]
+    return hilt_core::process::stop_game(&game.exe).map_err(|e| format!("Couldn't stop {}: {e}", game.name));
+    #[cfg(not(windows))]
+    Err(format!("Stopping {} is only supported on Windows.", game.name))
+}
+
+#[tauri::command]
 pub async fn open_game_folder(st: State<'_, AppState>, id: String) -> Res<()> {
     open_in_explorer(&st.game(&id)?.dir)
 }
@@ -873,7 +912,7 @@ pub struct ReshadeView {
     running: bool,
 }
 
-fn reshade_view(st: &AppState, g: &GameProfile) -> ReshadeView {
+pub(crate) fn reshade_view(st: &AppState, g: &GameProfile) -> ReshadeView {
     let by_hilt = DeployState::load(&st.state_path(&g.id)).map(|s| s.is_installed(reshade::RESHADE_ID)).unwrap_or(false);
     let nexus_url = crate::cheats::entry(&g.dir, g.known_id.as_deref())
         .and_then(|(game, _)| game.nexus_domain.clone())
@@ -922,7 +961,7 @@ pub async fn reshade_use(st: State<'_, AppState>, id: String, rel: String) -> Re
 }
 
 /// 64-bit game? Reads the PE header's machine field of the exe.
-fn exe_is_x64(exe: &Path) -> bool {
+pub(crate) fn exe_is_x64(exe: &Path) -> bool {
     let Ok(b) = std::fs::read(exe).map(|v| v.into_iter().take(4096).collect::<Vec<u8>>()) else { return true };
     if b.len() < 0x40 {
         return true;
@@ -977,10 +1016,10 @@ fn framework_ready(fw: &Frameworks, engine: &hilt_core::catalog::Engine) -> bool
     }
 }
 
-fn cheat_view(st: &AppState, g: &GameProfile) -> crate::cheats::CheatState {
+pub(crate) fn cheat_view(st: &AppState, g: &GameProfile) -> crate::cheats::CheatState {
     let fw = frameworks_of(st, g);
     let ready = crate::cheats::entry(&g.dir, g.known_id.as_deref()).is_some_and(|(_, e)| framework_ready(&fw, e));
-    crate::cheats::state(&g.dir, g.known_id.as_deref(), ready)
+    crate::cheats::state(&g.dir, g.known_id.as_deref(), ready).with_reports(&crate::cheat_reports::marks(st, g))
 }
 
 #[tauri::command]
@@ -1038,9 +1077,7 @@ fn rename_folder_named(st: &AppState, g: &GameProfile, official: &str) {
     if let Some(x) = s.games.iter_mut().find(|x| x.id == g.id) {
         x.name = official.to_string();
     }
-    let copy = s.clone();
-    drop(s);
-    let _ = st.save(&copy);
+    let _ = st.save(&s);
 }
 
 fn identity_cache(st: &AppState, g: &GameProfile) -> (PathBuf, Option<u32>) {

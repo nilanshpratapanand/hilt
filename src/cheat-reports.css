@@ -1,0 +1,10 @@
+/* Player's own "checked in game" marks on cheat rows (checkMark in main.ts). */
+.chip.works, .chip.broken { min-width: 0; height: 22px; padding: 0 8px 0 6px; border-radius: 6px; font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+.chip.works { color: var(--good); background: rgba(125, 220, 111, 0.12); }
+.chip.broken { color: var(--bad); background: rgba(255, 107, 107, 0.12); }
+.chip.works:hover, .chip.broken:hover { filter: brightness(1.15); }
+.mark-ask { display: inline-flex; gap: 4px; margin-left: 6px; opacity: 0.45; transition: opacity 0.15s var(--ease); }
+.row:hover .mark-ask, .mark-ask:focus-within { opacity: 1; }
+.mark-btn { width: 24px; height: 22px; border-radius: 6px; display: grid; place-items: center; color: var(--muted); background: var(--panel-2); border: 1px solid var(--line); }
+.mark-btn.yes:hover { color: var(--good); border-color: rgba(125, 220, 111, 0.4); }
+.mark-btn.no:hover { color: var(--bad); border-color: rgba(255, 107, 107, 0.4); }

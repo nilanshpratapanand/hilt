@@ -1,0 +1,102 @@
+/* Motion and polish. Only transform and opacity animate (no layout work), nothing loops while
+   the app is idle, and everything turns off under "reduce motion". */
+:root {
+  --spring: cubic-bezier(0.25, 1.35, 0.45, 1);
+  --out: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* ---- page entrance: content rises in, lists cascade ---- */
+@keyframes rise { from { opacity: 0; transform: translateY(10px); } }
+@keyframes fade { from { opacity: 0; } }
+@keyframes settle { from { transform: scale(1.05); } }
+.main.enter > * { animation: rise 0.34s var(--out) both; }
+.main.enter .hero-art { animation: settle 0.9s var(--out) both; }
+.main.enter :is(.game-card, .row, .dl-hit, .dl-job, .dl-source, .lm-card, .card, .assist-row) { animation: rise 0.42s var(--out) both; }
+.main.enter :is(.game-card, .row, .dl-hit, .dl-job, .dl-source, .lm-card, .card, .assist-row):nth-child(2) { animation-delay: 30ms; }
+.main.enter :is(.game-card, .row, .dl-hit, .dl-job, .dl-source, .lm-card, .card, .assist-row):nth-child(3) { animation-delay: 60ms; }
+.main.enter :is(.game-card, .row, .dl-hit, .dl-job, .dl-source, .lm-card, .card, .assist-row):nth-child(4) { animation-delay: 90ms; }
+.main.enter :is(.game-card, .row, .dl-hit, .dl-job, .dl-source, .lm-card, .card, .assist-row):nth-child(5) { animation-delay: 120ms; }
+.main.enter :is(.game-card, .row, .dl-hit, .dl-job, .dl-source, .lm-card, .card, .assist-row):nth-child(6) { animation-delay: 150ms; }
+.main.enter :is(.game-card, .row, .dl-hit, .dl-job, .dl-source, .lm-card, .card, .assist-row):nth-child(7) { animation-delay: 180ms; }
+.main.enter :is(.game-card, .row, .dl-hit, .dl-job, .dl-source, .lm-card, .card, .assist-row):nth-child(n + 8) { animation-delay: 210ms; }
+.dl-body.enter > * { animation: rise 0.3s var(--out) both; }
+
+/* ---- press feedback everywhere ---- */
+:is(.icon-btn, .side-link, .side-item, .menu-item, .dl-tab, .lm-tab, .seg-opt, .mark-btn, .chip.works, .chip.broken, .dl-folder, .dl-engine button, .assist-row, .win-btn) {
+  transition: transform 0.12s var(--out), background 0.15s, color 0.15s, border-color 0.15s;
+}
+:is(.icon-btn, .side-link, .side-item, .menu-item, .dl-tab, .lm-tab, .mark-btn, .dl-folder, .dl-engine button):active:not(:disabled) { transform: scale(0.95); }
+.pill { transition: transform 0.12s var(--out), background 0.15s, filter 0.15s, box-shadow 0.2s; }
+.pill.primary:hover:not(:disabled) { box-shadow: 0 6px 22px -8px rgba(200, 240, 49, 0.55); }
+
+/* ---- sidebar: the active item gets a lit edge that grows in ---- */
+.side-link, .side-item { position: relative; }
+:is(.side-link, .side-item).active::before {
+  content: ''; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; border-radius: 3px;
+  background: var(--accent); box-shadow: 0 0 10px rgba(200, 240, 49, 0.6); animation: grow 0.3s var(--spring) both;
+}
+@keyframes grow { from { transform: scaleY(0); opacity: 0; } }
+
+/* ---- library cards: lift and slow zoom on hover only ---- */
+.game-card { transition: transform 0.25s var(--out), border-color 0.2s, box-shadow 0.25s; }
+.game-card:hover { transform: translateY(-3px); box-shadow: 0 18px 36px -18px rgba(0, 0, 0, 0.9); }
+.game-card:active { transform: translateY(-1px) scale(0.99); }
+.game-card-art { transition: transform 0.6s var(--out); }
+.game-card:hover .game-card-art { transform: scale(1.04); }
+
+/* ---- Off / On switch: the thumb slides instead of jumping ---- */
+.seg { isolation: isolate; }
+.seg::before {
+  content: ''; position: absolute; z-index: 0; top: 3px; bottom: 3px; left: 3px; width: calc(50% - 3px);
+  border-radius: 999px; background: #fff; transition: transform 0.28s var(--spring), background 0.2s;
+}
+.seg:has(.seg-opt.sel.on)::before { transform: translateX(100%); background: var(--accent); box-shadow: 0 0 14px -2px rgba(200, 240, 49, 0.55); }
+.seg.disabled::before { opacity: 0.45; }
+.seg-opt { position: relative; z-index: 1; }
+.seg-opt.sel, .seg-opt.sel.on { background: transparent; }
+.seg-opt.sel { color: #121314; }
+.seg-opt.sel.on { color: var(--accent-ink); }
+
+/* ---- toasts, menus, modals: springy in, quick out ---- */
+.toast { transform: translateY(14px) scale(0.97); transition: transform 0.4s var(--spring), opacity 0.22s; }
+.toast.in { transform: none; }
+@keyframes modal-in { from { opacity: 0; transform: translateY(8px) scale(0.95); } }
+.modal { animation: modal-in 0.3s var(--spring); }
+.modal-backdrop { animation: fade 0.2s ease both; }
+.menu { transform-origin: top left; animation: menu-in 0.2s var(--spring); }
+@keyframes menu-in { from { opacity: 0; transform: translateY(-6px) scale(0.96); } }
+
+/* ---- cheat rows: nothing squashes or overlaps ---- */
+.row > :is(.row-info, .row-warn, .chip, .mark-ask, .seg, .stepper, .slider, .readout, .cheat-apply, .row-bolt) { flex-shrink: 0; }
+.row-name { flex-shrink: 1; min-width: 80px; }
+.chip.untested { white-space: nowrap; }
+.mark-ask { margin-left: 2px; }
+.row.is-on .row-bolt .ic { animation: bolt 0.4s var(--spring); }
+@keyframes bolt { from { transform: scale(0.6) rotate(-12deg); } }
+
+/* ---- Looks tabs never wrap ---- */
+.lm-tab { white-space: nowrap; }
+
+/* ---- Cheat library in Hilt's own colours ---- */
+.assist-page select {
+  appearance: none; -webkit-appearance: none; height: 40px; padding: 0 38px 0 14px; border-radius: 999px;
+  border: 1px solid var(--line-2); background: var(--panel-2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238b9099' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 14px center;
+  color: var(--text); font-weight: 650; cursor: pointer;
+}
+.assist-page select:hover { border-color: rgba(255, 255, 255, 0.2); }
+.assist-grid { border-color: var(--line) !important; }
+.assist-row { border-radius: 0 10px 10px 0; }
+.assist-row:hover { background: rgba(255, 255, 255, 0.04) !important; }
+.assist-row.current { background: rgba(200, 240, 49, 0.07) !important; border-color: var(--accent) !important; }
+
+/* ---- top bar sound toggle ---- */
+.sfx-btn { margin-right: 6px; color: var(--dim); }
+.sfx-btn[aria-pressed='true'] { color: var(--muted); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 1ms !important; animation-delay: 0ms !important; transition-duration: 1ms !important; }
+}
+
+/* Number cheats: one "F3 ±" chip instead of two, so long names keep room. */
+.chip.key.pair i { font-style: normal; color: var(--dim); margin-left: 3px; }
+.row-name { min-width: 150px; }
