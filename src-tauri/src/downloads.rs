@@ -296,6 +296,7 @@ pub fn queue_download(
         .clone();
     for package in &packages {
         validate_files(&package.files)?;
+        crate::parts::check_files(&package.files)?;
     }
     let name = name.trim();
     if name.is_empty() {

@@ -15,6 +15,7 @@ mod framework_dl;
 mod identity;
 mod looks_market;
 mod memrun;
+mod parts;
 mod rpg_party;
 mod relocate;
 mod sources;
