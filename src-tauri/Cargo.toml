@@ -24,6 +24,7 @@ regex = "1"
 dom_query = "0.29"
 ureq = { version = "3", features = ["json", "cookies"] }
 hilt-core = { path = "../core" }
+tauri-plugin-single-instance = "2"
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.55"
