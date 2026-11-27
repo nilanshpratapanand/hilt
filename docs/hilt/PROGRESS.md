@@ -17,3 +17,13 @@ README describes RE Engine installation and restoration. Source inventory and pr
 Initial primary references reviewed on 2026-11-27 include the [Vortex repository](https://github.com/Nexus-Mods/Vortex), [USVFS](https://github.com/ModOrganizer2/usvfs) for process-local file mapping and the [OpenIV package specification](https://github.com/OpenIV-Team/OpenIV-PackageFormat) for OIV parsing. These are comparison leads. No third-party component selected for integration.
 
 Next Phase 0 work in order: capture pinned source revisions and license evidence in the tool comparison, map provider operations and access requirements, verify packaging and measure the isolated desktop runtime using the benchmark protocol. Complete the per-game compatibility matrix and reconcile the findings before opening Phase 1.
+
+## 2026-11-27 · Upstream, compatibility and packaging audit
+
+Prior baseline commit: 1839925. Deliverables: UPSTREAM.md and COMPATIBILITY.md. Captured 16 default-branch revisions and queried each pinned revision's license endpoint. Fourteen returned a license file. FrostyToolsuite and the OIV format repository returned HTTP 404 for that endpoint. Distribution rights remain unresolved for those components.
+
+The live feed test passed (one test, 79 filtered). It exercised read-only listing requests. No download or authenticated account action was tested.
+
+Desktop isolation remains an open prerequisite for the benchmark. src-tauri/src/lib.rs loads the Windows user's Hilt data and starts the download worker during setup. The worker can resume persisted jobs. WindowsSandbox.exe is absent on this workstation. Use a disposable Windows user/session or introduce a tested per-process profile root for all startup workers before benchmarking a clean profile. No desktop launch, installation, game mutation or runtime measurement was performed in this checkpoint.
+
+Release packaging: the first npm.cmd run tauri -- build failed (exit 1) when Cargo attempted to replace target/release/hilt.exe, which was open in two desktop processes. Repeating the same command with CARGO_TARGET_DIR=target/phase0-packaging succeeded (exit 0, release compilation 10m 31s, x64 NSIS bundle 3.90 MiB). Linker warning LNK4075 remains. The installer was built only. Architecture record now includes proposed registry constraints, prioritized backlog and a threat model with source-level evidence.
