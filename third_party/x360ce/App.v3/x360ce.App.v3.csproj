@@ -1,0 +1,442 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net462</TargetFramework>
+    <OutputType>WinExe</OutputType>
+    <RootNamespace>x360ce.App</RootNamespace>
+    <AssemblyName>x360ce</AssemblyName>
+    <LangVersion>7.3</LangVersion>
+    <Platforms>AnyCPU;x86;x64</Platforms>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationIcon>..\Resources\Images\shared\app\app.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- The item lists below are the whole content: nothing on disk is compiled or embedded by
+         being there, so a file dropped into the folder cannot change the build unlisted.
+         Common/PresetItem.cs sits on disk and no project compiles it; a default glob would pull
+         it in silently. After any change to this file, compare
+         Assembly.GetManifestResourceNames() of the built program with the one before. A changed
+         name builds green and then throws MissingManifestResourceException in
+         InitializeComponent. The embedded files are named x360ce.App.Resources.* after
+         RootNamespace, which the code looks them up by, and Documents/App_0_Release.ps1
+         (Test-EmbeddedSignatures) prints them without that prefix, so RootNamespace stays
+         x360ce.App. -->
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <!-- Properties/AssemblyInfo.cs carries the version and attributes, as before. -->
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <!-- The signing and packaging scripts read bin\Release_x86 and bin\Release_x64, so the
+         output folders keep their names and no framework folder is added beneath them. -->
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Prefer32Bit>false</Prefer32Bit>
+    <DebugType>embedded</DebugType>
+    <DebugSymbols>true</DebugSymbols>
+    <!-- The title and error reports show the build date, read from the time the linker writes
+         into the file's header. A deterministic build writes a content hash there instead. -->
+    <Deterministic>false</Deterministic>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)' == 'Debug|x86'">
+    <OutputPath>bin\Debug_x86\</OutputPath>
+    <DefineConstants>TRACE;DEBUG</DefineConstants>
+    <PlatformTarget>x86</PlatformTarget>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)' == 'Release|x86'">
+    <OutputPath>bin\Release_x86\</OutputPath>
+    <DefineConstants>TRACE</DefineConstants>
+    <Optimize>true</Optimize>
+    <PlatformTarget>x86</PlatformTarget>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)' == 'Debug|x64'">
+    <OutputPath>bin\Debug_x64\</OutputPath>
+    <DefineConstants>TRACE;DEBUG</DefineConstants>
+    <PlatformTarget>x64</PlatformTarget>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)' == 'Release|x64'">
+    <OutputPath>bin\Release_x64\</OutputPath>
+    <DefineConstants>TRACE</DefineConstants>
+    <Optimize>true</Optimize>
+    <PlatformTarget>x64</PlatformTarget>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)' == 'Debug|AnyCPU'">
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <OutputPath>bin\Debug\</OutputPath>
+    <DefineConstants>TRACE;DEBUG</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)' == 'Release|AnyCPU'">
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <OutputPath>bin\Release\</OutputPath>
+    <DefineConstants>TRACE</DefineConstants>
+    <Optimize>true</Optimize>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Microsoft.CSharp" />
+    <Reference Include="PresentationCore" />
+    <Reference Include="PresentationFramework" />
+    <Reference Include="SharpDX">
+      <HintPath>Resources\SharpDX\SharpDX.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="SharpDX.DirectInput">
+      <HintPath>Resources\SharpDX\SharpDX.DirectInput.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="System" />
+    <Reference Include="System.configuration" />
+    <Reference Include="System.Configuration.Install" />
+    <Reference Include="System.Data" />
+    <Reference Include="System.Data.Entity" />
+    <Reference Include="System.Design" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.EnterpriseServices" />
+    <Reference Include="System.Management" />
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Xml" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="Common\AiAccessSettings.cs" />
+    <Compile Include="Common\AppHelper.cs" />
+    <Compile Include="Common\CloudItem.cs" />
+    <Compile Include="Common\CloudState.cs" />
+    <Compile Include="Common\DeadZoneControlsLink.cs" />
+    <Compile Include="Common\DirectInputState.cs" />
+    <Compile Include="Common\Extensions.cs" />
+    <Compile Include="Common\GameDatabaseManager.cs" />
+    <Compile Include="Common\HookMode.cs" />
+    <Compile Include="Common\KeyValuePair.cs" />
+    <Compile Include="Common\RuntimePolicyHelper.cs" />
+    <Compile Include="Common\SettingEventArgs.cs" />
+    <Compile Include="Common\SettingManager.cs" />
+    <Compile Include="Common\SettingsData.cs" />
+    <Compile Include="Common\UiTree\UiCatalog.Lists.cs" />
+    <Compile Include="Common\UiTree\UiCatalog.Main.cs" />
+    <Compile Include="Common\UiTree\UiCatalog.Pad.cs" />
+    <Compile Include="Common\Vendor.cs" />
+    <Compile Include="Common\WarningItem.cs" />
+    <Compile Include="Controls\AboutControl.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Controls\AboutControl.Designer.cs">
+      <DependentUpon>AboutControl.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Controls\AxisToButtonUserControl.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Controls\AxisToButtonUserControl.Designer.cs">
+      <DependentUpon>AxisToButtonUserControl.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Controls\DirectInputControl.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Controls\DirectInputControl.Designer.cs">
+      <DependentUpon>DirectInputControl.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Controls\GameSettingDetailsUserControl.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Controls\GameSettingDetailsUserControl.Designer.cs">
+      <DependentUpon>GameSettingDetailsUserControl.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Controls\ThumbUserControl.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Controls\ThumbUserControl.Designer.cs">
+      <DependentUpon>ThumbUserControl.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Controls\LoadingCircle.cs">
+      <SubType>Component</SubType>
+    </Compile>
+    <Compile Include="Controls\LoadingCircle.Designer.cs">
+      <DependentUpon>LoadingCircle.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Controls\LoadingCircleToolStripMenuItem.cs" />
+    <Compile Include="Controls\MessageBoxForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Controls\MessageBoxForm.Designer.cs">
+      <DependentUpon>MessageBoxForm.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Controls\NewDeviceForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Controls\NewDeviceForm.Designer.cs">
+      <DependentUpon>NewDeviceForm.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Controls\ControllerSettingsUserControl.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Controls\ControllerSettingsUserControl.Designer.cs">
+      <DependentUpon>ControllerSettingsUserControl.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Controls\OptionsControl.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Controls\OptionsControl.Designer.cs">
+      <DependentUpon>OptionsControl.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Controls\PadControl.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Controls\PadControl.Designer.cs">
+      <DependentUpon>PadControl.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Controls\GameSettingsUserControl.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Controls\GameSettingsUserControl.Designer.cs">
+      <DependentUpon>GameSettingsUserControl.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Issues\ArchitectureIssue.cs" />
+    <Compile Include="Issues\DllFileIssue.cs" />
+    <Compile Include="Issues\ExeFileIssue.cs" />
+    <Compile Include="Issues\GdbFileClass.cs" />
+    <Compile Include="Issues\IssueSeverity.cs" />
+    <Compile Include="Issues\IniFileIssue.cs" />
+    <Compile Include="Mcp\McpTools.cs" />
+    <Compile Include="Program.cs" />
+    <Compile Include="Properties\AssemblyInfo.cs" />
+    <Compile Include="Controls\WarningsForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Controls\WarningsForm.Designer.cs">
+      <DependentUpon>WarningsForm.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Issues\DirectXIssue.cs" />
+    <EmbeddedResource Include="Controls\AboutControl.resx">
+      <DependentUpon>AboutControl.cs</DependentUpon>
+      <SubType>Designer</SubType>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Controls\AxisToButtonUserControl.resx">
+      <DependentUpon>AxisToButtonUserControl.cs</DependentUpon>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Controls\DirectInputControl.resx">
+      <DependentUpon>DirectInputControl.cs</DependentUpon>
+      <SubType>Designer</SubType>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Controls\GameSettingDetailsUserControl.resx">
+      <DependentUpon>GameSettingDetailsUserControl.cs</DependentUpon>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Controls\ThumbUserControl.resx">
+      <DependentUpon>ThumbUserControl.cs</DependentUpon>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Controls\MessageBoxForm.resx">
+      <DependentUpon>MessageBoxForm.cs</DependentUpon>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Controls\NewDeviceForm.resx">
+      <DependentUpon>NewDeviceForm.cs</DependentUpon>
+      <SubType>Designer</SubType>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Controls\ControllerSettingsUserControl.resx">
+      <DependentUpon>ControllerSettingsUserControl.cs</DependentUpon>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Controls\OptionsControl.resx">
+      <DependentUpon>OptionsControl.cs</DependentUpon>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Controls\PadControl.resx">
+      <DependentUpon>PadControl.cs</DependentUpon>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Controls\GameSettingsUserControl.resx">
+      <DependentUpon>GameSettingsUserControl.cs</DependentUpon>
+      <SubType>Designer</SubType>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Properties\Resources.resx">
+      <Generator>PublicResXFileCodeGenerator</Generator>
+      <LastGenOutput>Resources.Designer.cs</LastGenOutput>
+      <SubType>Designer</SubType>
+    </EmbeddedResource>
+    <!-- Written by scripts\art\build_icons.py: the icons at larger sizes and for the dark theme. -->
+    <EmbeddedResource Include="Properties\Icons.resx" />
+    <Compile Include="Properties\Resources.Designer.cs">
+      <AutoGen>True</AutoGen>
+      <DependentUpon>Resources.resx</DependentUpon>
+      <DesignTime>True</DesignTime>
+    </Compile>
+    <EmbeddedResource Include="Controls\WarningsForm.resx">
+      <DependentUpon>WarningsForm.cs</DependentUpon>
+    </EmbeddedResource>
+    <None Include="app.config">
+      <SubType>Designer</SubType>
+    </None>
+    <None Include="Properties\Settings.settings">
+      <Generator>SettingsSingleFileGenerator</Generator>
+      <LastGenOutput>Settings.Designer.cs</LastGenOutput>
+    </None>
+    <Compile Include="Properties\Settings.Designer.cs">
+      <AutoGen>True</AutoGen>
+      <DependentUpon>Settings.settings</DependentUpon>
+      <DesignTimeSharedInput>True</DesignTimeSharedInput>
+    </Compile>
+    <Compile Include="MainForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="MainForm.Designer.cs">
+      <DependentUpon>MainForm.cs</DependentUpon>
+    </Compile>
+    <EmbeddedResource Include="Resources\x360ce_Games.xml.gz" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="MainForm.resx">
+      <DependentUpon>MainForm.cs</DependentUpon>
+      <SubType>Designer</SubType>
+    </EmbeddedResource>
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Documents\License.txt" />
+    <EmbeddedResource Include="Resources\SharpDX\SharpDX.DirectInput.dll" />
+    <None Include="Resources\SharpDX\SharpDX.DirectInput.xml">
+      <SubType>Designer</SubType>
+    </None>
+    <EmbeddedResource Include="Resources\SharpDX\SharpDX.dll" />
+    <None Include="Resources\SharpDX\SharpDX.xml">
+      <SubType>Designer</SubType>
+    </None>
+    <EmbeddedResource Include="Presets\Vendors.xml">
+      <SubType>Form</SubType>
+    </EmbeddedResource>
+    <!-- The documents live once, under docs, and are rendered when shown. -->
+    <EmbeddedResource Include="..\docs\Help.v3.md">
+      <Link>Documents\Help.v3.md</Link>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Documents\ChangeLog.txt" />
+    <EmbeddedResource Include="Presets\x360ce.ini" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The pictures live once, under Resources\Images: shared by both programs, or this
+         program's own. The ones the code loads by name keep their Images\ names through Link. -->
+    <EmbeddedResource Include="..\Resources\Images\shared\icons\bullet_ball_glass_red_32x32.png">
+      <Link>Images\bullet_ball_glass_red_32x32.png</Link>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\Resources\Images\shared\xbox\MarkAxis.png">
+      <Link>Images\MarkAxis.png</Link>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\Resources\Images\shared\xbox\MarkButton.png">
+      <Link>Images\MarkButton.png</Link>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\Resources\Images\shared\xbox\MarkController.png">
+      <Link>Images\MarkController.png</Link>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\Resources\Images\shared\xbox\xboxControllerFront_512x352.png">
+      <Link>Images\xboxControllerFront.png</Link>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\Resources\Images\shared\xbox\xboxControllerFrontDark_512x352.png">
+      <Link>Images\xboxControllerFrontDark.png</Link>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\Resources\Images\shared\xbox\xboxControllerTop_512x210.png">
+      <Link>Images\xboxControllerTop.png</Link>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\Resources\Images\shared\xbox\xboxControllerTopDark_512x210.png">
+      <Link>Images\xboxControllerTopDark.png</Link>
+    </EmbeddedResource>
+    <None Include="..\Resources\Images\shared\**;..\Resources\Images\v3\**" Exclude="@(EmbeddedResource)" LinkBase="Images" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Engine\x360ce.Engine.csproj">
+      <Private>True</Private>
+    </ProjectReference>
+  </ItemGroup>
+  <Target Name="PopulateEmbeddedFiles" AfterTargets="BeforeCompile" BeforeTargets="CoreCompile">
+    <ItemGroup>
+      <EmbeddedFiles Include="@(Compile);@(AdditionalFiles)" />
+    </ItemGroup>
+  </Target>
+  <!--
+    The native libraries this application embeds, built in its own configuration and in both
+    bitnesses, because both are embedded whatever it is built as. Building this project from a
+    clean tree therefore builds everything it carries, and a Debug build carries Debug libraries
+    with their symbols. The solution's configuration map is left out, and each library keeps
+    the configuration and bitness asked for here for its own references too: inside a solution
+    build, and inside Visual Studio, a reference missing from the map is otherwise built at its
+    project's defaults, Debug and 32 bit, and a Release or 64 bit library fails to link.
+    A library that is already built is not relinked unless its sources changed, so a release
+    that signs the libraries before building this project keeps them signed.
+  -->
+  <ItemGroup>
+    <NativeLibraryProject Include="..\Native\dinput8\dinput8.vcxproj" />
+    <NativeLibraryProject Include="..\Native\x360ce\x360ce.vcxproj" />
+    <!-- A change to the native sources makes Visual Studio build this project again, and so the libraries. -->
+    <UpToDateCheckInput Include="..\Native\**\*.cpp;..\Native\**\*.c;..\Native\**\*.h;..\Native\**\*.def;..\Native\**\*.rc;..\Native\**\*.vcxproj" Exclude="..\Native\**\obj*\**;..\Native\**\bin*\**" Set="Native" />
+  </ItemGroup>
+  <PropertyGroup>
+    <SolutionGlobalProperties>CurrentSolutionConfigurationContents;SolutionDir;SolutionExt;SolutionFileName;SolutionName;SolutionPath</SolutionGlobalProperties>
+    <NativeLibraryProperties>Configuration=$(Configuration);ShouldUnsetParentConfigurationAndPlatform=false</NativeLibraryProperties>
+  </PropertyGroup>
+  <Target Name="BuildNativeLibraries" BeforeTargets="StageGeneratedResources">
+    <MSBuild Projects="@(NativeLibraryProject)" Targets="Build" Properties="$(NativeLibraryProperties);Platform=Win32" RemoveProperties="$(SolutionGlobalProperties)" />
+    <MSBuild Projects="@(NativeLibraryProject)" Targets="Build" Properties="$(NativeLibraryProperties);Platform=x64" RemoveProperties="$(SolutionGlobalProperties)" />
+  </Target>
+  <Target Name="CleanNativeLibraries" AfterTargets="Clean">
+    <MSBuild Projects="@(NativeLibraryProject)" Targets="Clean" Properties="$(NativeLibraryProperties);Platform=Win32" RemoveProperties="$(SolutionGlobalProperties)" />
+    <MSBuild Projects="@(NativeLibraryProject)" Targets="Clean" Properties="$(NativeLibraryProperties);Platform=x64" RemoveProperties="$(SolutionGlobalProperties)" />
+  </Target>
+  <!--
+    A Debug build keeps the native libraries beside the executable, so a debugger finds their
+    symbols. Nothing is copied for a Release build.
+  -->
+  <Target Name="CopyNativeDebugLibraries" BeforeTargets="Build" Condition="'$(Configuration)' == 'Debug' And '$(PlatformTarget)' != 'AnyCPU'">
+    <PropertyGroup>
+      <NativeDebugFolder Condition="'$(PlatformTarget)' == 'x86'">$(MSBuildThisFileDirectory)..\Native\x360ce\bin\Debug\</NativeDebugFolder>
+      <NativeDebugFolder Condition="'$(PlatformTarget)' == 'x64'">$(MSBuildThisFileDirectory)..\Native\x360ce\bin64\Debug\</NativeDebugFolder>
+    </PropertyGroup>
+    <ItemGroup>
+      <NativeDebugLibrary Include="$(NativeDebugFolder)*.dll;$(NativeDebugFolder)*.pdb" />
+    </ItemGroup>
+    <Copy SourceFiles="@(NativeDebugLibrary)" DestinationFolder="$(TargetDir)" SkipUnchangedFiles="true" />
+  </Target>
+  <!--
+    Files produced by the build and embedded into this application. They are staged in
+    the intermediate folder, which MSBuild already keeps separate per configuration and
+    per platform, so a Debug build and a Release build cannot overwrite each other's
+    copy the way a single folder shared by every build did. LogicalName fixes the name
+    each file carries inside the assembly, so where a file is staged no longer decides
+    what the running application looks it up by.
+  -->
+  <PropertyGroup>
+    <MissingResourceHint>. The native libraries are built by BuildNativeLibraries above; the build output before this line says why this one was not.</MissingResourceHint>
+  </PropertyGroup>
+  <ItemGroup>
+    <!--
+      Both bitnesses are embedded whatever this application is built as, because it
+      extracts the one matching the game into the game folder and the one matching
+      itself into its own folder. The unsuffixed name is the 32 bit file under a
+      second name, which is why one built file appears here twice.
+    -->
+    <GeneratedResource Include="$(MSBuildThisFileDirectory)..\Native\dinput8\bin\$(Configuration)\dinput8.dll">
+      <EmbeddedName>dinput.dll</EmbeddedName>
+    </GeneratedResource>
+    <GeneratedResource Include="$(MSBuildThisFileDirectory)..\Native\dinput8\bin\$(Configuration)\dinput8.dll">
+      <EmbeddedName>dinput_x86.dll</EmbeddedName>
+    </GeneratedResource>
+    <GeneratedResource Include="$(MSBuildThisFileDirectory)..\Native\dinput8\bin64\$(Configuration)\dinput8.dll">
+      <EmbeddedName>dinput_x64.dll</EmbeddedName>
+    </GeneratedResource>
+    <GeneratedResource Include="$(MSBuildThisFileDirectory)..\Native\x360ce\bin\$(Configuration)\xinput1_3.dll">
+      <EmbeddedName>xinput.dll</EmbeddedName>
+    </GeneratedResource>
+    <GeneratedResource Include="$(MSBuildThisFileDirectory)..\Native\x360ce\bin\$(Configuration)\xinput1_3.dll">
+      <EmbeddedName>xinput_x86.dll</EmbeddedName>
+    </GeneratedResource>
+    <GeneratedResource Include="$(MSBuildThisFileDirectory)..\Native\x360ce\bin64\$(Configuration)\xinput1_3.dll">
+      <EmbeddedName>xinput_x64.dll</EmbeddedName>
+    </GeneratedResource>
+  </ItemGroup>
+  <Target Name="StageGeneratedResources" AfterTargets="ResolveReferences" BeforeTargets="PrepareResources">
+    <ItemGroup>
+      <!-- Taken from the resolved reference rather than a second copy of the path. -->
+      <GeneratedResource Include="@(ReferencePath)" Condition="'%(Filename)%(Extension)' == 'x360ce.Engine.dll'">
+        <EmbeddedName>x360ce.Engine.dll</EmbeddedName>
+      </GeneratedResource>
+      <!--
+        The symbols of the same library. A library loaded from bytes has no file on disk for
+        the runtime to find symbols beside, and cannot use symbols built into it either, so
+        without carrying them here every frame inside it is reported with no line.
+      -->
+      <GeneratedResource Include="@(ReferencePath->'%(RootDir)%(Directory)%(Filename).pdb')" Condition="'%(Filename)' == 'x360ce.Engine' And Exists('%(RootDir)%(Directory)%(Filename).pdb')">
+        <EmbeddedName>x360ce.Engine.pdb</EmbeddedName>
+      </GeneratedResource>
+    </ItemGroup>
+    <Error Condition="!Exists('%(GeneratedResource.FullPath)')" Text="Missing build output: %(GeneratedResource.FullPath)$(MissingResourceHint)" />
+    <Copy SourceFiles="@(GeneratedResource)" DestinationFiles="@(GeneratedResource->'$(IntermediateOutputPath)Embedded\%(EmbeddedName)')" />
+    <ItemGroup>
+      <EmbeddedResource Include="@(GeneratedResource->'$(IntermediateOutputPath)Embedded\%(EmbeddedName)')">
+        <LogicalName>$(RootNamespace).Resources.%(GeneratedResource.EmbeddedName)</LogicalName>
+      </EmbeddedResource>
+    </ItemGroup>
+  </Target>
+</Project>

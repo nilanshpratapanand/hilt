@@ -1,0 +1,1310 @@
+﻿## [4.30.63.0] - 2026-11-15
+
+- Fixed: A Raw Input controller hidden by HID Hide is read through DirectInput (Issue #1661, dnlrch10-maker).
+- Fixed: A new copy with HID Hide set to configure itself adds itself to HID Hide's list (Issue #1633, KhaledElSaiad).
+- Fixed: The window no longer freezes for good when Windows changes colours (Issue #1633, KhaledElSaiad).
+- Fixed: The window answers while x360ce starts, rather than freezing for up to 2 seconds (Issue #1633, KhaledElSaiad).
+- Fixed: Closing x360ce no longer stops the mouse for up to a second (Issue #1633, KhaledElSaiad).
+- Fixed: x360ce no longer stops with an error at start when the Debug window was left open.
+- Fixed: Cloud messages are no longer lost with an error report.
+- Fixed: The wheel chart shows no angle for a wheel it cannot read (Issue #1650, Gron21).
+- Fixed: A formula on a mouse axis, such as =a3*2, now acts on the value the Mouse page gives the stick.
+- Fixed: Cloud tasks sent, deleted or retried while a list loads no longer freeze the window.
+- Fixed: Controllers hidden by HID Hide show in Raw Input at start, without plugging them in again.
+- Fixed: The Issues tab shows each issue's icon again.
+- Fixed: /Exit and "Allow only one copy" affect only the copy using the same /Profile folder.
+- Fixed: Search on Google, Search on NGemu and Open NGemu open pages that work.
+- Fixed: Texts, lists and pictures are no longer cut off or crowded, at any display scale.
+- Fixed: Coloured text, links and chart lines are easy to read in both themes.
+- Fixed: Scroll bars show only when needed, and have no white edge.
+- Changed: A cleaner, more even look in both themes, sharp at every display scale.
+- Changed: The windows use Segoe UI, Windows' own font, and names have no trailing colon.
+- Changed: The four Controller tabs share one page: x360ce starts about 3 seconds sooner and uses a fifth less memory.
+- Changed: Remap All pauses half a second between controls, so you can follow it (Issue #1633, KhaledElSaiad).
+- Changed: The Issues tab asks to hide only Xbox controllers with HID Hide, as every game sees them twice.
+- Changed: Direct Input Devices is now Input Devices, and unplugged devices are listed dimmer.
+- Changed: The main window reopens at its saved size, and its smallest size shows the whole General tab.
+- Added: Auto Preset uses a built-in database of popular settings, with force feedback and dead zones.
+- Added: Most Popular in Load Preset opens at once and works offline.
+- Added: Update x360ce Database, on Options > Internet.
+- Added: Polling Rate offers 4000 Hz, and each rate shows its interval.
+- Added: The Mouse page's Wheel style returns the stick to the centre when its button is let go.
+- Added: The Mouse page shows a small demo of how the chosen style moves the stick.
+- Added: Run Checks on the Issues page turns the checks off and on.
+- Added: The Issues tab says when games cannot see a controller until it is plugged in again, and can restart it.
+- Added: Copy issues from the Issues tab with Ctrl+C or the right-click menu.
+- Added: Bug report recordings say what a window that stops answering waits for, and how busy the PC is.
+- Added: AI assistants can use menus a button opens, such as Add Plugin Device's.
+
+## [4.29.62.0] - 2026-11-07
+
+- Fixed: Bug report recordings no longer say a controller's centring is off when x360ce never changed it.
+- Fixed: Bug report recordings no longer read the wrong XInput place when a real controller holds an earlier one.
+- Fixed: Pictures on buttons line up with their text, also when greyed out.
+- Fixed: The Cloud page waits longer after each failed send and stops after 4 tries.
+- Fixed: Boxes on the Options page and the Hardware window no longer touch.
+- Fixed: The Devices page shows the Hide box only for devices that can be hidden.
+- Fixed: A change of Windows settings no longer pauses controllers for a second (Issue #1633, KhaledElSaiad).
+- Fixed: Updating x360ce no longer freezes the window or leaves files behind.
+- Fixed: The main window is tall enough for its page when it opens at its saved position.
+- Fixed: The Issues tab says when HID Hide is hiding controllers from x360ce (Issue #1633, KhaledElSaiad).
+- Fixed: The XInput values shown no longer freeze after the error window is closed.
+- Fixed: The window disappears as soon as x360ce is closed, and controllers are released first.
+- Fixed: x360ce checks files and drivers only when something changes.
+- Fixed: x360ce reads empty XInput places only when a device is added or removed.
+- Changed: Vibration updates only the motor that changed, as 4.17 did (Issue #1633, KhaledElSaiad).
+- Changed: The Left Thumb and Right Thumb pages are now Left Stick and Right Stick.
+- Changed: [Invert], [Recentre] and [Turbo] moved under [Adjust] in the mapping menu.
+- Changed: Sliders have their name on the left and no tick marks.
+- Changed: The General page shows each control's value under its name.
+- Changed: The Buttons page has new button pictures and arrows, sharp at any screen scale.
+- Changed: The About page opens on a Program tab with the links, the authors and the credits.
+- Changed: The About page has a smaller heading, so its tabs start higher.
+- Changed: x360ce now connects to the online database at its new address.
+- Changed: [Theme] moved to Options > Appearance.
+- Changed: [Developer Tools...] moved into Options > General > Developing.
+- Changed: The Controller page's General tab spaces its boxes like the other pages.
+- Changed: The main window first opens tall enough for the whole Controller page when the screen has room.
+- Changed: Lists fill the page from edge to edge, with more room for titles and the first column.
+- Changed: Remap All moves to the next control as soon as the controller is back at rest.
+- Changed: The Cloud page does nothing while no tasks wait, and sends them when the network returns.
+- Changed: AI assistants read the program's controls faster.
+- Changed: When you switch windows, x360ce checks only programs named like a listed game.
+- Changed: A change on one controller page saves only that page.
+- Changed: x360ce no longer wakes 20 times a second once it has started.
+- Changed: Controllers no longer wait for the issue check or the tabs at start-up.
+- Changed: Resizing the window and switching the theme are faster.
+- Changed: Dragging the window's edge is smooth: the page is laid out when you let go.
+- Changed: x360ce uses about half as much CPU while idle.
+- Changed: The window appears at once and says Loading. Please wait... until its tabs are ready.
+- Changed: Tabs open as fast the first time as later.
+- Changed: x360ce no longer loads ASP.NET, Microsoft's website engine.
+- Changed: Icons are now drawn from one large picture at every screen scale.
+- Added: Bug report recordings name the force feedback driver, its motors, and the force calls made each second.
+- Added: Bug report recordings show where DirectInput and Raw Input differ, and what games read back.
+- Added: Bug report recordings say why a device was released, and which other controller programs are running.
+- Added: [Adjust] > [Round Dead Zone] gives a stick one round dead zone.
+- Added: Auto Preset maps controllers listed in SDL's controller database.
+- Added: Copy Preset and Paste Preset also work in SDL's format.
+- Added: An SDL page on each controller, and an SDL tab in Load Preset.
+- Added: Options > HID Hide installs and updates HID Hide.
+- Added: Options > HID Hide shows help for HID Hide.
+- Added: [Retry] on the Cloud page sends failed tasks again.
+- Added: Options > Appearance sets the program's font, with Selawik built in.
+- Added: Code and logs use the built-in Inconsolata font once you choose a font.
+- Added: Options > Internet sets where the SDL controller database is downloaded from.
+- Added: Options > Appearance > Size sets the interface font size.
+
+## [4.28.16.0] - 2026-10-31
+
+- Fixed: x360ce could stop with an error as it closed (Issue #1650, Gron21).
+- Fixed: Formulas that switch quickly with now stuttered after a day of running.
+- Fixed: Controller tabs and Options hotkeys were hidden in a short window (Issue #1656, charoufamd-cell).
+- Fixed: The Issues page could stop x360ce with an error as an issue cleared.
+- Added: [Turbo] in the mapping menu presses a held button ten times a second.
+- Added: Help shows how a held button turns other buttons into a second set.
+- Added: The Wheel page says when x360ce cannot set a wheel's range, and what to do instead.
+- Added: Buttons held together on a controller turn emulation on and off. Off by default.
+- Added: The Mouse page moves a stick by mouse position, speed or screen pointer (Issue #1319, fu11zero).
+- Added: The Issues page records a problem into a file to post with a bug report.
+
+## [4.27.53.0] - 2026-10-24
+
+- Fixed: A Logitech wheel left at its own range shook at its centre with the centering spring on.
+- Fixed: F3 in the Mapped devices, Devices or Games list stopped x360ce with an error.
+- Fixed: The window stayed frozen for seconds while it opened; it now opens complete and about twice as fast.
+- Fixed: Pages flickered and changed their look while the window opened or the theme changed.
+- Fixed: Drop-down lists on Controller 1 grew taller at every theme change and sat lower than the boxes beside them.
+- Fixed: Letters such as g and y were cut off at the bottom of text boxes and lists.
+- Fixed: Number boxes left a gap inside their frame and were too narrow for their largest values.
+- Fixed: Sliders were cut off, and sliders and progress bars stayed light in the dark theme.
+- Fixed: Check boxes were oversized, in lists too; they are now sized from the font.
+- Fixed: Tool bar buttons had no room at their sides, and the controller page's grew larger than the header's.
+- Fixed: Some lists and tool bars ignored the theme, and Direct Input's lists had white footers.
+- Fixed: An open drop-down list cut off items longer than the box.
+- Fixed: The stick charts drew an output of 0 off the centre.
+- Fixed: The fx box showed a white field, a black line and a stray 0.
+- Fixed: Controls overlapped on the Games page and on the Virtual Device, HID Guardian and Settings pages.
+- Fixed: Spacing was uneven between pages, groups, tool bars and buttons; every page now uses one spacing.
+- Fixed: The AI page could stop with "Parameter is not valid" when its font was set again.
+- Fixed: The header said "Help Subject" at start-up.
+- Fixed: Minimizing to the tray and back could stop x360ce with an error.
+- Fixed: AI assistants read lists and descriptions without their & signs, so a device's ID came out wrong.
+- Removed: Hiding devices through HID Guardian; HID Hide does it.
+- Changed: Create uses the tunnel made earlier for this computer instead of making another.
+- Changed: AI assistant access uses port 37101 by default.
+- Changed: New AI access tokens start with sk-x360ce-mcp-.
+- Changed: The Add list sorts devices by source and offers plugin devices.
+- Changed: Plugin devices that come with x360ce name x360ce as their maker.
+- Changed: Ticking Centering spring with Wheel range left as it is picks 900°.
+- Changed: Every control looks as it does in x360ce 5, in both themes; disabled ones are faded.
+- Changed: The mapping menu groups more than 20 buttons by tens: Button x, Button 1x and so on.
+- Changed: "Click Here to Apply Preset" is an Apply Preset list, with a new 1 % dead zone, 100 % anti-dead zone preset.
+- Changed: Charts and the fx square have rounded boxes with a light grey frame.
+- Changed: Direct Input shows the pressed buttons in a box instead of a list.
+- Changed: Controller pages that are not shown refresh once a second.
+- Changed: On the Remote MCP Controller tab, MCP Server comes before Properties.
+- Changed: The Devices tab's HID Guardian menu is now HID Hide, with its own commands.
+- Changed: The Devices tab's Hide box and the HID Hide page's Configure automatically use HID Hide.
+- Added: Axis to D-Pad: a device's X and Y axes press the D-Pad, with a chart of where each direction presses.
+- Added: The Tunnel ID on the AI page lists the organization's tunnels to pick from.
+- Added: AutoHotkey v2 scripts can watch and drive every device. Off by default.
+- Added: Formulas can read another device on the controller, such as =c1.d2.b1.
+- Added: Remote MCP Controller, a plugin device that an AI or a program drives.
+- Added: Plugin settings show in a Properties grid on their own tab.
+- Added: A plugin device can have its own AI assistant access.
+- Added: x360ce's own AI assistant access reaches every plugin device.
+- Added: Help lists the ports x360ce and its plugins use.
+- Added: Adding an Xbox controller through DirectInput offers its Raw Input row (Issue #1652, Sterling177).
+- Added: The Issues tab names Xbox controllers mapped through DirectInput, with Use Raw Input to move them.
+
+## [4.26.38.0] - 2026-10-17
+
+- Fixed: The program stopped at start-up on a PC that allows only FIPS algorithms (Issue #1648, FuriousZombie3).
+- Fixed: A waiting tab's picture showed the real controller holding its place.
+- Fixed: A virtual controller noted in the wrong XInput place is found again.
+- Fixed: A D-Pad direction saved with a minus sign did nothing.
+- Fixed: Auto Map emptied the controller's device list.
+- Fixed: Cloud uploads went on with Internet features off.
+- Fixed: Hiding a device without HID Guardian asked for an administrator.
+- Fixed: The centering spring did nothing while Enable was off.
+- Fixed: With the centering spring off, the wheel's own centering was lost.
+- Fixed: The centering spring was too weak to bring the wheel home from the stops.
+- Fixed: The update's signature and version boxes were ticked again at every start.
+- Fixed: A controller tab's light ignored unticked devices and the tab's Enable.
+- Fixed: Adding a device to a controller gave the device already on it the new one's settings (Issue #1334, Kuiriel).
+- Fixed: A running game was not selected when its folder name used another language's letters.
+- Fixed: The Direct Input page numbered buttons from 0, the mapping boxes from 1 (Issue #1498, CtrlAltPizza).
+- Removed: Options that did nothing: Enable Logging, Enable Console, Debug Mode, Version, Include [Products].
+- Changed: Settings that do nothing right now are greyed out, with the reason.
+- Changed: A device on several tabs uses the lowest enabled tab's settings.
+- Changed: Force feedback leaves a pad's own centering as it is; only wheels and flight sticks get theirs switched on.
+- Changed: Friction starts at 20 % and Auto measures it; Strength adds the car's steering on top.
+- Changed: The Car list sets the wheel range too.
+- Changed: Recording a hotkey switches it on.
+- Changed: Start with Windows shows the Windows setting, as Task Manager does.
+- Changed: The Advanced page always shows, with x360ce 3's settings greyed out.
+- Changed: The demo device is the Test Controller plugin, inside x360ce; Add Plugin Device adds it.
+- Changed: AI settings are kept in x360ce.AI.xml; switch AI assistant access on again.
+- Changed: The AI page shows an example first, then a tab for each part.
+- Added: Plugins that add devices, each one DLL built from one .cs file and loaded from its own folder under Plugins.
+- Added: The Plugins page on the Options tab lists every plugin and why one did not load.
+- Added: x360ce.exe /PluginKit writes a folder to start a plugin in; plugins_list and the skill describe each plugin.
+- Added: A plugin device gets a tab on the controller page for its settings and its own controls.
+- Added: The OpenAI Tunnel tab lets ChatGPT on the web use x360ce.
+
+## [4.25.67.0] - 2026-10-11
+
+- Fixed: The update log ran past the bottom of the Options page.
+- Fixed: Update did not check the downloaded zip against the SHA-256 GitHub publishes for it.
+- Fixed: The /Settings switch opened folders other than the one the settings are kept in.
+- Fixed: A controller going away could show an error report.
+- Fixed: Closing the program could show an error report.
+- Fixed: Sorting the games list while it was filtered could show an error report.
+- Fixed: Unhide All Devices showed an error report instead of asking for an administrator.
+- Fixed: A damaged virtual bus library file stopped virtual controllers until it was deleted.
+- Fixed: A network change could show an error report.
+- Fixed: Recording a direction on POV 2, 3 or 4 recorded nothing.
+- Fixed: The Force Feedback page did not say why the centering spring did nothing (Issue #1639, emreyagdan64-prog).
+- Fixed: A diagonal on a POV lit neither of its directions in the Source panel.
+- Fixed: AI assistants read blank settings on controller tabs not yet opened.
+- Fixed: AI tools silently ignored arguments they do not take.
+- Fixed: Wheel help pointed at a page most games do not show.
+- Fixed: /ExportUi put a relative folder beside the program.
+- Fixed: A command-line call, such as /Exit, replaced the record that speeds up the next start.
+- Fixed: Reading the device list leaked a little memory each time.
+- Fixed: Some devices, such as the Logitech G13, vanished from the device list.
+- Fixed: AI assistants could not tick boxes in lists.
+- Fixed: An AI assistant's press waited until its question was answered.
+- Fixed: The program left an empty x360ce folder beside itself.
+- Fixed: A /Profile start kept its start-up record in the shared folder.
+- Fixed: AI assistants could read the AI access token.
+- Fixed: AI assistants could change greyed-out settings.
+- Fixed: /Ai and /Mcp did not reach a copy started with /Profile.
+- Fixed: AI assistants could not read or write a mapping formula.
+- Fixed: /ExportUi opened AI assistant access and saved the settings.
+- Fixed: The round-corner formula example for Stick Y turned up into down on most devices.
+- Fixed: Force feedback did nothing after its device was removed from a controller and added again.
+- Fixed: Settings downloaded on the Settings tab lost the pad settings they came with.
+- Removed: The Register with Windows box of AI assistant access.
+- Changed: The Source panel lights an axis or slider while it moves, so pedals at rest stay dark.
+- Changed: Sharper controller pictures and button glyphs.
+- Changed: The window title shows 64-bit or 32-bit.
+- Changed: Sharp text and icons on screens set above 100%.
+- Changed: Pastel icons, drawn for every screen zoom, with dark versions for the dark theme.
+- Changed: In the light theme, the tabs not chosen have dimmer text.
+- Changed: AI assistant access has its own AI page in Options.
+- Changed: AI search takes several words and lists best matches first.
+- Changed: Device lists show a controller waiting for its XInput place.
+- Changed: Quick presses, hat taps and stick flicks are never missed.
+- Changed: The AI door refuses web pages and explains its refusals.
+- Changed: The AI skill tells an assistant to use only the program's door, never the screen.
+- Changed: The centering spring pulls like a car's steering (Issue #1643, Rusty-Gere).
+- Changed: The Wheel settings have their own tab, with a chart of the force at every angle.
+- Added: Light and dark themes; System follows Windows.
+- Added: Developer Tools buttons that open each kind of message window, to test them.
+- Added: [Recentre] in a mapping box's menu sets where a stick rests as its middle (Issue #1638, FlogramMatt).
+- Added: Help on the command-line switches and on games with anti-cheat.
+- Added: A note over the game when a device it uses disconnects or connects again.
+- Added: The AI page installs the x360ce skill for AI agents.
+- Added: x360ce.exe /Skill prints that skill; /? prints the switches.
+- Added: AI assistants can walk the person to a setting, one tab at a time.
+- Added: Raw Input devices, which read an Xbox One controller in the background.
+- Added: Logitech G13 stick and keys, without Logitech's software.
+- Added: AI assistants can log every press and movement.
+- Added: An AI assistant's highlight can stay until you act.
+- Added: Trust local connections option for AI assistant access, off by default.
+- Added: The AI page shows an example request, with a Copy button.
+- Added: AI assistants can find a controller by its maker.
+
+## [4.24.60.0] - 2026-10-02
+
+- Fixed: Virtual controllers were not created after Windows ran 25 days.
+- Fixed: Centering spring Auto never finished after Windows ran 25 days (Issue #1639, emreyagdan64-prog).
+- Fixed: Inverted buttons were pressed while held instead of while released.
+- Fixed: Button 128 and POV 4 Left could not be mapped.
+- Fixed: A switch mapped to a button could flicker on and off.
+- Fixed: Importing or exporting games settings could show an error report.
+- Fixed: Scanning for games could close the program.
+- Fixed: Error reports from released versions were marked as test builds.
+- Fixed: The game settings panel could show an error report after it closed.
+- Fixed: Installing, repairing or removing the virtual driver failed when a file was in use.
+- Fixed: A controller that could not be opened could slow the program down.
+- Fixed: Buttons and force feedback could follow another game's settings (Issue #1639, emreyagdan64-prog).
+- Fixed: A virtual controller that stopped taking input was not put back.
+- Fixed: A virtual controller whose vibration the driver refused did not work.
+- Fixed: The guide button could be let go by another controller.
+- Fixed: The XInput view could show an error report.
+- Fixed: The controller picture could turn into a red cross.
+- Fixed: Putting controllers in order could hang when XInput stopped answering.
+- Fixed: A virtual controller the driver would not remove was not made again.
+- Fixed: Mapping a POV direction from the menu could map the whole POV.
+- Fixed: A mouse mapped to a stick started at one end, not the middle.
+- Fixed: A controller given vibration could keep vibrating after Repair or reorder.
+- Fixed: A controller that Windows put in the wrong place was made again every few seconds.
+- Fixed: Reordering stopped part way when a virtual controller left behind by another run was listed.
+- Fixed: Putting controllers in order left controllers in the wrong XInput places.
+- Fixed: A question with its own button wording, such as the settings folder one, showed Yes, No and Cancel.
+- Fixed: The Devices page listed a virtual controller left behind by another run twice, with no place.
+- Fixed: The Devices page left the place blank for a real controller whose place was not known.
+- Fixed: Remove Leftover Pads could miss a virtual controller left behind, or leave part of one.
+- Fixed: An unticked device was still read, held, hidden and sent force feedback.
+- Fixed: A rumble sent just before a controller was taken away could come back.
+- Fixed: A pad that refused a force feedback effect piled up old effects (Issue #1633, KhaledElSaiad).
+- Fixed: A device whose force feedback kept failing could slow the program down.
+- Fixed: The minimum instances box on the Internet page did not save its value.
+- Fixed: Putting controllers in order left an Xbox One controller dead until it was replugged.
+- Fixed: Putting controllers in order could leave a controller switched off, and a stored mark that hid it for good.
+- Fixed: A controller left switched off by an interrupted reorder was reported as switched back on.
+- Fixed: The General tab input list did not scroll to its last buttons.
+- Fixed: General tab mapping boxes cut off text such as POV 1 Down.
+- Changed: Installs and links the latest Visual C++ v14 Redistributable.
+- Changed: Installing Visual C++ from the Issues tab says what happened.
+- Changed: A controller tab whose place is taken says what is holding it.
+- Changed: The AI assistant can keep a device on several controller tabs.
+- Changed: The question about a device already on another controller asks Move or Copy, in bold.
+- Added: Issues tab reports a virtual driver that is installed but not working.
+- Added: A hint when a game may see the controller twice.
+- Added: Recording a switch onto a button says which position presses it.
+- Added: Invert in the mapping menu turns a button, axis or slider around.
+- Added: Help and a preset for flying with an RC transmitter.
+- Added: A device can drive up to four controllers at once (Issue #1265, cuteexe).
+- Added: A device on several tabs takes force feedback from one or more of them (Issue #1265, cuteexe).
+- Added: The Force Feedback page names the other controllers a device is on (Issue #1265, cuteexe).
+- Added: The Issues tab says when a controller this program switched off is still off.
+- Added: Help example for rounding the corners of a stick (Issue #1347, 2mg).
+
+## [4.23.59.0] - 2026-09-26
+
+- Fixed: Online presets lost the wheel and centering spring settings.
+- Fixed: Searching the online database with no devices reported a server error.
+- Fixed: Online settings could be listed twice, each with part of its users.
+- Fixed: The same settings could be stored twice on computers set to some languages.
+- Fixed: Changing the game while a virtual controller was connecting could close the program.
+- Fixed: Long sessions ran out of system handles.
+- Fixed: Reloading the XInput library showed a reset error when nothing had failed.
+- Fixed: Options showed the default web service address instead of the saved one.
+- Fixed: Buttons tab sliders were shifted right and cut off.
+- Fixed: The XInput column did not widen for a device reaching several places.
+- Fixed: Load Preset could leave "Load Selected Preset" off, or close without loading.
+- Fixed: Saving a preset into a protected game folder closed the program.
+- Fixed: One unreadable file or folder stopped the game scan.
+- Fixed: Removing a device while the Devices list was drawn could close the program.
+- Fixed: Pressing a key while recording could press a button on the page (Issue #1271, DXSECN).
+- Fixed: Adding a second game with the same file name replaced the first (Issue #1093, alkalifly).
+- Fixed: A device being unplugged mid-read was reported as a fault.
+- Fixed: A missing error reports folder was reported as a fault.
+- Fixed: Opening the program again while it was closing could end it with a fault.
+- Fixed: The centering spring swung through the centre and chattered under a hand at high strength.
+- Fixed: A device known from an earlier run showed no vendor name or id.
+- Fixed: A pad vibrated one motor only, or stopped after reconnecting (Issue #1633, KhaledElSaiad).
+- Fixed: A sawtooth effect closed the program on pads with the USB Vibration driver (Issue #1634, mahaman626).
+- Fixed: The AI assistant access Copy buttons could close the program while another program held the clipboard.
+- Fixed: Closing while a virtual controller was connecting could leave it plugged in until Windows restarted.
+- Fixed: Each Map Device window went on handling every device change after it was closed.
+- Fixed: The /Exit switch did not close a copy running with Allow Only One Copy off.
+- Fixed: Percentage sliders did not say what 100 stands for, so an assistant could not set them.
+- Fixed: Sorting the games list while it showed only enabled or disabled games could close the program.
+- Fixed: Save closed the program when Windows refused a settings file; it now offers to retry or use your own folder.
+- Fixed: With virtual controllers on, each device plugged in or removed left handles open until the program closed.
+- Fixed: Set to 1000 Hz, the controllers were polled only about 950 times a second.
+- Fixed: On a computer with many old virtual controller records, the controller pages took seconds to appear at start.
+- Fixed: Loading a preset could empty a mapping, such as the B button or the D-Pad.
+- Fixed: Presets made for older versions had their sticks and D-Pad read as buttons.
+- Fixed: A preset pasted and copied again came back changed, under another checksum.
+- Fixed: Settings a preset left out ran at nought, not at the defaults the page shows.
+- Fixed: An axis-to-button dead zone set to 0 came back as the default, 8192.
+- Fixed: A real controller in XInput 1 pushed every virtual controller one place along.
+- Fixed: Putting controllers in order asked for Administrator twice.
+- Changed: A mapping formula can be up to 128 characters.
+- Changed: Centering spring Auto checks that its strength holds the wheel before setting it.
+- Changed: Motor periods follow the measured Xbox motors: 160 ms left and 64 ms right by default.
+- Changed: The period played follows the force, as a real motor slows when driven less.
+- Changed: XInput Devices rows carry their own up and down arrows.
+- Changed: A device added to a controller is selected, ready to set up.
+- Changed: Online settings are reached over HTTPS.
+- Added: Motor Periods presets for wheels, a motor info button and a Defaults button on the Force Feedback page.
+- Added: Options has a Test button for the web service address.
+- Added: The Issues tab names force feedback a device refused or plays differently.
+- Added: Map Device can list system devices, such as the Logitech G13 (Issue #1211, bredita).
+- Added: An AI assistant can read and answer the windows that open over the main one.
+- Added: Copy Preset copies as YAML, with XML and JSON under its arrow; Paste Preset reads all three.
+
+## [4.22.21.0] - 2026-09-17
+
+- Fixed: Changing the game could list a device twice or close the program.
+- Fixed: Running from inside a 32-bit game's folder stopped the controllers.
+- Fixed: Starting from a protected game folder closed the program.
+- Fixed: A device name the driver reported could stop the settings from saving (Issue #1038, fleytman).
+- Fixed: Sliders were missing from the mapping list.
+- Fixed: Removing leftover virtual controllers could freeze the program.
+- Fixed: Windows could slow the program to 125 passes a second behind a game; a wheel then swung side to side.
+- Fixed: A controller tab without a free XInput place slowed the whole program.
+- Fixed: Reading devices or plugging in a virtual controller stopped polling for seconds; a wheel hit its end stop.
+- Fixed: Reading the devices read every device on the machine; it reads the controllers and their parents.
+- Fixed: The controller pictures went dark while the devices were read.
+- Fixed: The Hardware window could close the program when a device changed.
+- Fixed: The centering spring pulsed under a light push near the centre; its force now grows with the distance.
+- Fixed: The Issues page now also lists and removes records of virtual controllers no longer present.
+- Fixed: Removing leftover controllers switched the XInput view off; it now rests a few seconds and reads again.
+- Changed: Starts faster. The devices are read while the window is built, and the program compiles ahead on spare cores.
+- Changed: The AI assistant door reaches toolbar buttons and the rows of every list, the Issues page's Remove included.
+- Added: The General tab shows every button, axis, slider and POV of the device as it is used.
+- Added: Click or drag a lit control into a mapping box to map it.
+- Added: Auto Preset recognises a steering wheel and its pedals.
+- Added: Checks for a newer version at start. Off by default.
+
+## [4.21.30.0] - 2026-09-13
+
+- Fixed: The games list could close the program while a game was added or removed.
+- Fixed: Switching game while the program was closing could close it with an error.
+- Fixed: Windows without the multimedia timer library could not poll.
+- Fixed: A device log line after its window closed was reported as an error.
+- Fixed: Losing a force feedback device to another program was reported as an error.
+- Fixed: The error report window could send an empty report.
+- Fixed: Clicking Send twice sent the same report twice.
+- Fixed: A force feedback device refusing an effect was reported as an error.
+- Fixed: A controller tab light could close the program while the tab was moved.
+- Fixed: The games scan stopped when the antivirus refused a file.
+- Fixed: The games scan stopped in a folder with no programs.
+- Fixed: A list change after its window closed was reported as an error.
+- Fixed: The program's own emulated controller was listed as a leftover.
+- Added: Centering Spring holds a wheel at its centre. Off by default.
+- Added: Auto finds the weakest Centering Spring that brings the wheel home.
+- Added: Wheel Range sets a Logitech wheel's steering degrees.
+- Added: Wheel group on the Force Feedback page for these settings.
+- Added: Tray menu shows the hotkey beside Enable XInput.
+- Added: AI assistant access on the Options page. Off by default.
+- Added: Enable XInput on the Options page and in the tray menu.
+- Added: Hotkey Ctrl + Alt + X turns the emulated controllers on and off in a game.
+- Added: A note over the game when the hotkey is pressed.
+- Added: Save Preset and Load Preset as files.
+
+## [4.20.43.0] - 2026-09-01
+
+- Fixed: Controller tab lights showed the wrong state.
+- Fixed: A real controller could stop a second tab from getting an XInput place.
+- Fixed: Emulated controllers were shown in the wrong XInput place.
+- Fixed: A controller taken away kept its XInput place.
+- Fixed: The Trigger name did not turn green while held.
+- Fixed: Putting controllers in order gave tabs the wrong controller.
+- Fixed: The window froze while controllers were put in order.
+- Fixed: Repair replaced a newer virtual controller driver without asking.
+- Fixed: A leftover virtual controller was listed three times.
+- Fixed: Another program's virtual controller hid all XInput places.
+- Fixed: Letting go of a vanished virtual controller was reported as a fault.
+- Fixed: Force feedback to a dropped controller was reported as a fault.
+- Fixed: Removing a device while a list was drawn could close the program.
+- Fixed: Unpacking the virtual bus driver could fail.
+- Fixed: Force feedback strength 0 % ran the motors at full force.
+- Fixed: Force feedback strength did not apply to pass through.
+- Fixed: A D-Pad dead zone of 0 % was used as 100 %.
+- Removed: Map To on the Direct Input page.
+- Changed: Changing the virtual controller driver asks first.
+- Changed: Leftover virtual controllers are listed by name.
+- Changed: Controller tab lights show the device left and the emulated controller right.
+- Changed: A controller tab turns orange when its controller is in another XInput place.
+- Added: Virtual controller driver 1.21.442.0 for Windows 10 and later.
+- Added: Options shows the installed and supplied virtual controller driver versions.
+- Added: Force Feedback Pass Through sends a game's rumble to a real controller.
+- Added: The Force Feedback Test uses the same path a game uses.
+- Added: The device list names every XInput place a device reaches.
+- Added: XInput Devices can be put in a different order.
+
+## [4.19.17.0] - 2026-08-29
+
+- Fixed: Turning off the XInput reading lit every controller tab red, as though the emulated controller had gone.
+- Fixed: Controllers were read slower while the window was open.
+- Fixed: Closing the program could end it with an error instead.
+- Fixed: Unplugging two controllers at once removed the wrong one, or closed the program.
+- Fixed: Pointing at a list while a row was being removed closed the program.
+- Fixed: Changing the game while a list was updating closed the program.
+- Fixed: Force feedback closed the program on games that do not use a virtual controller.
+- Fixed: Windows refusing to open a folder closed the program.
+- Fixed: Controllers were added to the list in the reverse order they were found.
+- Fixed: Direct Input tab hid the slider and point-of-view lists behind the axis list.
+- Fixed: Direct Input tab hid its identifier and count fields behind the wider boxes.
+- Fixed: Force feedback did nothing on games that do not use a virtual controller.
+- Changed: Get XInput State is now Show XInput State, which is what it does.
+- Changed: Status bar readings hold their place instead of sliding as numbers change.
+- Changed: A virtual controller failure now says which failure it was.
+- Changed: Pointing at anything shows its name and what it does in the header.
+- Changed: Controls tell screen readers what they do, not only what they are called.
+- Changed: A full virtual controller bus is no longer reported as a fault.
+- Changed: Direct Input tab arranges itself as the window is resized or the display is scaled.
+- Changed: Every input has a name that screen readers and automation tools can read.
+- Added: Help page explains what the light on each controller tab means.
+- Added: Window opens where you left it, on the screen you left it on.
+- Added: Program can write out a description of every part of its interface.
+- Added: Options has a Settings tab that shows where your settings are kept.
+- Added: Settings can be kept in your own user folder, where no other account can lock them.
+- Added: Button that opens the settings folder in Explorer.
+- Added: Settings are copied and checked one file at a time before the old copy is removed.
+- Added: Settings can be moved and the old folder pointed at the new one.
+- Added: Program offers to try again or use your own folder when settings cannot be saved.
+- Added: Draw button in the status bar stops the lists redrawing while the program keeps running.
+
+## [4.18.63.0] - 2026-08-28
+
+- Fixed: Controller tab showed a green light when no virtual controller existed.
+- Fixed: Chart stopped updating on the Triggers and Thumb pages for a row using a formula.
+- Fixed: Chart line ignored the formula and drew the dead zone settings instead.
+- Fixed: Controllers this program created were listed as left behind by earlier runs.
+- Fixed: Removing leftover controllers was refused because the program still held them.
+- Fixed: Removing leftover controllers reported failures for ones that were not plugged in.
+- Fixed: One controller that could not be created stopped the other three being tried.
+- Fixed: A controller plugged in while running was not noticed until the program restarted.
+- Fixed: A controller just plugged in showed blank or wrong details in the lists.
+- Fixed: Crash report subject did not say which program and version it came from.
+- Fixed: Opening a window in the Visual Studio designer failed.
+- Fixed: Help page put the indent after a bullet or number instead of before it.
+- Fixed: Add button on a controller page could close the program.
+- Fixed: Cancelling the add device window added the devices chosen the time before.
+- Fixed: Copying a preset could close the program while another program held the clipboard.
+- Changed: Auto button on a controller page is now named Auto Preset.
+- Changed: Buttons at the bottom of a controller page size themselves to their labels.
+- Changed: Help pages come from one document each, so both versions show the same text.
+- Added: Lists dim the rows of controllers that are switched off or unplugged.
+- Added: Controller tabs explain what their light means.
+- Added: Issues tab reports a virtual controller Windows did not finish building.
+- Added: Issues tab says when a restart is needed to finish removing controllers.
+- Added: Buttons that ask for Administrator show the shield before they are pressed.
+
+## [4.18.40.0] - 2026-08-27
+
+- Fixed: A formula had no effect until the box was left.
+- Fixed: Choosing a mapping from the list could crash the program.
+- Fixed: Program could crash while closing, after its window had gone.
+- Fixed: Program crashed instead of saying the virtual bus driver was missing.
+- Fixed: Controller picture stayed grey, or moved while nothing was touched.
+- Fixed: Virtual controllers left behind by earlier runs appeared as real devices and returned after every restart.
+- Fixed: Removing leftover virtual controllers did nothing unless already running as Administrator.
+- Fixed: Installing the virtual bus driver added another one each time.
+- Fixed: Program used a whole processor core while doing nothing.
+- Fixed: Devices tab buttons and the HID Guardian menu had no icons.
+- Changed: Mapping rows can be reached by name by a screen reader.
+- Added: The fx button turns green when the formula works and red when it does not.
+- Added: A mapping row can hold a formula instead of a single control.
+- Added: An fx button on each mapping row turns it into a formula.
+- Added: Formulas can read the clock, in milliseconds since the program started.
+- Added: Issues tab lists virtual controllers left behind by earlier runs and removes them.
+- Known: A formula is limited to 16 characters, which is what a mapping is stored in.
+
+## [4.18.23.0] - 2026-08-26
+
+- Fixed: Crash reports named no file or line, so a failure could not be traced to code.
+- Fixed: A failure in work sent to the interface was reported late and without a stack.
+- Fixed: Errors were never recorded, so problems could not be reported.
+- Fixed: Clicking the error count in the status bar did nothing.
+- Fixed: Polling rate setting had no effect.
+- Fixed: Always on top, start with Windows, remote port and info window settings had no effect.
+- Fixed: Buttons, lists and boxes were invisible to screen readers.
+- Changed: Error reports no longer include computer name or user name.
+- Changed: Error reports show the program name instead of its folder.
+- Changed: Error report window says what each box is for.
+- Changed: Status bar shows HW Hz and UI Hz instead of two labels named Hz.
+
+## [4.18.12.0] - 2026-08-26
+
+- Fixed: Crash while refreshing devices when the device list changed at the same time.
+- Fixed: Closing the program could end it with an error about a missing driver file.
+- Fixed: Controller processing dropped to a crawl whenever any device changed on the machine.
+- Changed: A device thread that is slow to stop is logged instead of reported as an error.
+- Changed: The device loop no longer waits for the window before carrying on.
+
+## [4.18.7.0] - 2026-08-26
+
+- Changed: Device list is read from a snapshot on the refresh thread.
+
+## [4.18.6.0] - 2026-08-25
+
+- Fixed: Crash when a controller was unplugged and plugged back in.
+- Fixed: Interface stopped refreshing for the rest of the session if a redraw failed.
+- Changed: Device list shows attached devices only; unplugged ones show as offline.
+- Changed: Interface redraws up to 10 times per second instead of 20.
+
+## [4.17.51.0] - 2026-08-25
+
+- Fixed: Program stopped responding after pressing Add Demo Device on the Devices tab.
+- Fixed: Crash when opening a controller tab mapped to a device that is no longer present.
+- Fixed: Trigger dead zone and anti-dead zone used the wrong range, flattening the curve.
+- Fixed: Mapping curve on an inverted axis was drawn upside down.
+- Fixed: Mapping curve broke into gaps at dead zones.
+- Changed: Axis charts show one black marker, and guide lines match their axis colour.
+
+## [4.17.50.0] - 2026-08-22
+
+- Fixed: Dead link to vigem.org on the About and Options pages.
+- Fixed: D-pad and thumbstick markers overlapped on the controller picture.
+- Fixed: Trigger markers blinked instead of sliding.
+- Fixed: Changes and License text on the About screen ran together as one paragraph.
+- Fixed: Tray icon registered without a name, so Windows could not identify it.
+- Removed: Macros tab, which was never finished and hidden at start-up.
+- Removed: XInput tab, which was never finished and hidden at start-up.
+- Removed: Interface files left unused by the rewrites above.
+- Changed: About screen credits Nefarius by name.
+- Changed: HID Guardian tab marked obsolete; it was discontinued in 2023.
+- Changed: Controller picture drawn with Windows Forms; memory use drops.
+- Changed: Navigation glyphs are now bitmaps at full artwork resolution.
+- Changed: Error report window rebuilt in Windows Forms; buttons are no longer clipped.
+- Added: HID Hide tab, showing driver status and hidden devices.
+- Added: Debug panel button to show all controller glyphs at once.
+
+## [4.17.49.0] - 2026-08-22
+
+- Fixed: Crash while refreshing the mapped device list. Most reported crash in support mail.
+- Fixed: Crash when the active window closed while its process was being identified.
+- Fixed: Process handle leaked for every running process each time the active window changed.
+- Changed: Normal DirectInput device conditions are no longer reported as faults.
+
+## [4.17.46.0] - 2026-08-22
+
+- Fixed: Virtual gamepad bus client opened and closed a driver handle hundreds of times per second (PR #1604, ykondury).
+- Fixed: Device polling silently ended on the first unhandled error (PR #1604, ykondury).
+- Fixed: A failed send to a virtual controller now replugs it and polling continues (PR #1604, ykondury).
+- Fixed: Failed virtual controller connect left placeholder controllers plugged in (PR #1604, ykondury).
+- Fixed: Failed virtual controller disconnect was reported as success (PR #1604, ykondury).
+- Fixed: Virtual controller slot outside 1-4 threw instead of returning a result (PR #1604, ykondury).
+- Fixed: Closing waited forever if the controller thread was blocked in a driver call (PR #1604, ykondury).
+- Fixed: Application hung while writing an error report when no control had focus (PR #1596, mNandhu).
+- Fixed: Error report failed to build when the exception carried extra data (PR #1605, Rislantrs).
+- Fixed: Guide button was not passed to the virtual controller (PR #1473, OmarIskandarani-KSO).
+- Fixed: Visual C++ runtime is detected by registry version instead of program name (PR #1576, Glitchtest51).
+- Changed: Removing the virtual gamepad bus checks how it was installed, confirms, and verifies the result.
+- Changed: Removing HID Guardian clears the HID class filter first and verifies it before removing the driver.
+- Added: HID Guardian install button in development builds only, so removal can be tested.
+
+## [4.17.33.0] - 2026-08-22
+
+- Fixed: Crash on Windows 8 and newer when Microsoft's XInput library was used.
+- Fixed: Issues panel updated grid and status controls from a background thread.
+- Fixed: Crash when opening the error report window before any error was logged (missing Logs folder).
+- Fixed: Crash when a ZIP archive was closed twice.
+- Fixed: Download retry timer restarted its countdown when the retry interval changed.
+- Fixed: Remote controller server keep-alive timer restarted its countdown when the interval changed.
+- Fixed: Image resize by width or height lost the aspect ratio (integer division produced zero).
+- Fixed: Serialization of key/value and link items failed when a change handler was attached.
+
+## [4.17.25.0] - 2026-08-22
+
+- Fixed: Virtual test controller POV sweep crash (wrong variable in range check).
+- Fixed: Web service GetVendors failed at runtime (entity projection inside LINQ-to-Entities query).
+- Fixed: Web sign-up generated predictable passwords; now cryptographically random, 12-32 characters.
+
+## [4.17.22.0] - 2026-08-22
+
+- Fixed: Crash when selecting unavailable game.
+- Fixed: Crash when loading user device capabilities.
+- Fixed: Thread-safety of device online/offline state changes.
+- Fixed: Guide button sends correct virtual key code; action configurable.
+- Fixed: Guide button key names parse case-insensitively.
+- Fixed: Visual C++ 2015-2022 runtime detection on Windows 11.
+- Fixed: High-DPI rendering - whole UI scales with monitor zoom; also fixes intermittent empty window title.
+- Fixed: Architecture-specific embedded DLL resolution (32/64-bit XInput and DInput files).
+- Changed: HID Guardian install disabled for safety; only uninstall is available.
+
+## [4.17.12.0] - 2020-11-15
+
+- Fixed: Issue when mappings from other games would merge into currently selected game.
+- Fixed: Sometimes crashing when generating exception info.
+- Fixed: Guide button map.
+- Fixed: Another crash when user device information updated.
+- Fixed: Anti Dead Zone settings reset on application load.
+- Fixed: Crash when scanning large files for XInput support.
+- Changed: Scanning files for XInput support is much faster now.
+- Added: Clear option in on Trigger and Thumb map page.
+- Added: Option to auto switch configuration when game focused.
+
+## [4.16.8.0] - 2020-10-25
+
+- Fixed: Controller image scaling issue.
+- Fixed: Crash when User Device list updating.
+- Fixed: Issue detector sometimes do not start after app starts.
+- Fixed: Issue detector was reporting missing HID Guardian when not needed.
+- Fixed: Interface freezing during error report.
+- Fixed: HID Guardian was not always applying settings.
+- Fixed: Do not request XInput states when program is minimized to save CPU resources.
+- Changed: Configure Hid Guardian Automatically option is set to OFF by default now.
+- Changed: Application no longer requires elevated privileges when starting.
+- Changed: Make missing HID Guardian a moderate (optional) issue, which won't prevent UI to load.
+- Changed: Redirect HID Guardian [Install] issue button to dedicated install form.
+- Changed: Information on [Help] tab updated.
+- Added: Add HID Guardian warnings and manual uninstall instructions to [HID Guardian] tab.
+
+## [4.15.16.0] - 2020-10-19
+
+- Fixed: Map recorder was mapping POV direction to DPad instead of POV.
+- Fixed: Map recorder was mapping half or inverted axis incorrectly.
+- Changed: PAD status control updated to more modern XAML format.
+- Changed: Set XInput negative center value (-1) to 0.
+- Changed: Limit error files to 10 files per 10 seconds for a different error.
+- Added: Feature to record mapping by pressing on button image.
+- Added: Remap All feature, which allows faster remapping.
+
+## [4.14.15.0] - 2020-10-10
+
+- Fixed: Crash when configuring HID Guardian when Device Id is missing.
+
+## [4.14.14.0] - 2020-10-08
+
+- Fixed: Crash when adding new device to map.
+- Fixed: Crash when loading settings.
+- Fixed: Crash when Error logs folder is missing during first start.
+- Fixed: App was not able to receive controller settings if server changed.
+- Changed: Use of device buffer data to check for missed button clicks between states.
+- Added: Option which allows to choose between automatic and manual HID Guardian configuration.
+
+## [4.14.9.0] - 2020-09-21
+
+- Fixed: App configuration, which will ask for elevated permissions properly.
+
+## [4.14.8.0] - 2020-09-20
+
+- Fixed: Ask administrative permission for app for hiding/unhiding controllers.
+- Fixed: Hide and unhide correct controllers on app start and shutdown.
+- Fixed: High use of CPU resources due to the manager.IsDeviceAttached(ud.InstanceGuid) method.
+- Fixed: Remove and rescan just controller interface now, which is enough for HID Guardian.
+- Fixed: Check HID Guardian installation and help to install.
+- Fixed: Crash when hiding device with missing Hardware ID.
+- Fixed: Virtual controllers were incorrectly available on MapDeviceToControllerForm.
+- Fixed: Hide checkbox was available for devices which should not be hidden i.e. mouse, keyboard, system.
+- Changed: Automatically hide mapped DirectInput controllers and show unmapped (HID Guardian).
+- Changed: Shared Classes.
+
+## [4.13.41.0] - 2020-09-10
+
+- Fixed: Crash when DirectInput helper starts before full form initialization.
+- Fixed: Crash when UserSettings list updates PAD Grid from another thread.
+- Fixed: Crash when UserDevice removed on another thread.
+- Changed: DeviceDetector which would crash when retrieving device name (Issue #830, Psychophage).
+
+## [4.13.35.0] - 2020-09-09
+
+- Fixed: Crash during user internal settings update.
+- Fixed: Crash during XInput devices update.
+- Fixed: Freezing during interface update.
+- Changed: Add option to show [Test...] developing button, which is hidden by default.
+- Changed: Clean errors log folder if app version changed.
+
+## [4.13.27.0] - 2020-09-03
+
+- Fixed: Issue form crashing when Virtual Driver is installed or uninstalled.
+- Fixed: Crash when game is not selected.
+- Fixed: Crash when recording stopped with (Escape key).
+- Fixed: Fixing some multi-threading exceptions.
+- Fixed: Recording was mapping half instead of full axis incorrectly.
+- Fixed: Crash when axis map index value is out of range.
+- Added: Add active control name to error report to help with bug fixing.
+
+## [4.13.19.0] - 2020-08-29
+
+- Fixed: System.TimeoutException: The operation has timed out.
+- Fixed: Issue with text encoding on error report.
+- Fixed: Clear errors interface jitter.
+- Fixed: Another crash when device removed.
+- Fixed: Reduced non-important errors report.
+- Added: Axis properties on DirectInput panel.
+
+## [4.13.11.0] - 2020-08-20
+
+- Fixed: Silent internal crash in direct input code when device removed.
+- Fixed: Thread crash during app closing.
+- Fixed: Grid crash during device update.
+- Added: Add application error status indicator and report form.
+
+## [4.12.23.0] - 2020-08-08
+
+- Fixed: App will check for Visual C++ 2015-2019 Redistributable correctly now.
+- Fixed: App was detecting issue in incorrect order resulting in unable to fix them.
+- Fixed: Buttons, axis and POV remained pressed after switching off controller.
+- Changed: Make developer feature "Show Form Info on CTRL+SHIFT+RMB" optional.
+
+## [4.12.18.0] - 2020-08-05
+
+- Changed: Version of .NET Framework increased to 4.7.2
+- Changed: Debug files are now embedded.
+- Changed: No need for separate debug version. Exception reports will contain exact code line.
+- Added: [Copy Preset] to clipboard and [Paste Preset] from clipboard buttons.
+
+## [4.12.9.0] - 2020-08-03
+
+- Fixed: Unable to log errors (C:\ProgramData\X360CE\Errors)
+
+## [4.12.8.0] - 2020-08-02
+
+- Fixed: Server side bug was causing client fail and upload settings to cloud forever.
+- Fixed: Bug which allowed to send settings to cloud until success (4 attempts max now).
+
+## [4.12.6.0] - 2020-08-01
+
+- Fixed: Removed duplicated methods updated device manager and detector.
+- Fixed: Rare app crash when device switched off.
+- Changed: Hardware control. Added ability to remove offline, problem or unknown devices
+- Added: Added "WingManTeam DX Tweak" tool and button for raw and direct input calibration.
+- Added: Device connection type icon: Bluetooth, USB, System/Virtual.
+
+## [4.11.15.0] - 2020-07-26
+
+- Fixed: Missing Vendor, Product and Revision for some devices.
+- Fixed: XInput value jittering between 0 and -1 when DeadZone is set.
+
+## [4.11.15.0] - 2020-07-26
+
+- Fixed: Missing Vendor, Product and Revision for some devices.
+- Fixed: XInput value jittering between 0 and -1 when DeadZone is set.
+
+## [4.11.13.0] - 2020-07-25
+
+- Fixed: Inaccessible dialog when Application is Always on Top.
+- Fixed: Map Name drop down combo box on PAD Control.
+- Changed: "Auto" map feature maps buttons and axis on Sony controllers better now.
+- Changed: "Auto" map feature recognise combined trigger axis better now.
+
+## [4.11.7.0] - 2020-07-20
+
+- Fixed: Crash when device change.
+- Fixed: Presets loading.
+- Fixed: Deadlock freeze.
+- Changed: Hide unfinished developer options.
+- Changed: Shared classes and controls updated.
+- Changed: Options updated.
+- Changed: Making application more DPI aware.
+- Changed: PAD control layout.
+- Changed: Optimise device stats procedure.
+
+## [4.10.12.0 Alpha] - 2019-05-26
+
+- Fixed: Visual C++ Runtime installation check.
+- Fixed: Muse button recording and PAD settings Load/Saving.
+- Fixed: PAD control not loading.
+- Fixed: Prevent opening drop down opening as a context menu. Issue #946.
+- Changed: Code required for remote controllers (work in progress).
+- Changed: Removed Engine XML Serializer resource
+- Changed: Code required to run X360CE as Windows Service (work in progress).
+
+## [4.9.0.0 Alpha] - 2019-04-22
+
+- Added: App use Virtual Gamepad Emulation driver ViGEmBus by nefarius now.
+
+## [3.3.6.0] - 2018-07-06
+
+- Changed: Shared libraries updated.
+- Changed: Removed hidden exprerimental features.
+
+## [3.2.10.82] - 2015-10-20
+
+- Added: GDB file issue (windows permissions) solver added.
+
+## [3.2.9.81] - 2015-10-04
+
+- Fixed: Crash when linking settings to controls.
+- Fixed: 64-bit crash.
+- Fixed: Offer fix when used tries to start application from Windows folder.
+- Changed: Issue solvers updated. Fixed broken links.
+- Added: Links to game help.
+
+## [3.2.8.76] - 2015-08-28
+
+- Fixed: Crashes on invalid permissions.
+- Changed: Changed project link to GitHub on About page.
+
+## [3.2.8.74] - 2015-08-27
+
+- Fixed: x360ce.vshost.exe was appearing in the list on Controller Settings form.
+- Fixed: PAD control indicator icons show wrong status colours.
+- Changed: Issue resolver classes updated.
+- Changed: Move gaming wheels to the top index position by default.
+- Changed: Updated x360ce_Games.xml.gz
+- Changed: Updated to xinput1_3.dll v3.4.1.1357.
+- Added: Game executable will be added to game settings automatically if only one in the folder.
+- Added: Option to exclude Direct Input Supplemental devices (steckdev).
+- Added: Option fill XInput settings automatically from DirectInput device.
+
+## [3.2.7.67] - 2015-08-03
+
+- Fixed: Incorrect XInput DLL load message.
+- Added: Warning panel which detects some problems and recommends solutions (wrong platform, missing runtime, etc.).
+- Added: Map Direct Input controller to specific XInput position.
+
+## [3.2.7.67] - 2015-08-03
+
+- Fixed: Incorrect XInput DLL load message.
+- Added: Warning panel which detects some problems and recommends solutions (wrong platform, missing runtime, etc.).
+- Added: Map Direct Input controller to specific XInput position.
+
+## [3.1.7.58] - 2015-07-07
+
+- Changed: "GNU Lesser General Public License v3.0" license added to application.
+
+## [3.0.7.57] - 2015-06-25
+
+- Changed: Updated to xinput1_3.dll v3.4.1.1346.
+- Changed: Updated x360ce_Games.xml.gz
+
+## [3.0.7.55] - 2015-06-08
+
+- Fixed: Ability to add same file due to case sensitivity.
+- Fixed: Unnecessary XML load.
+- Fixed: Crash when unable to read file version.
+- Fixed: Crash when game settings reset to default.
+- Added: Look inside game file for "XInput..." strings and return appropriate XInput mask.
+
+## [3.0.6.50] - 2015-06-07
+
+- Fixed: Crash when c:\ProgramData\X360CE is doesn't exists.
+
+## [3.0.6.49] - 2015-06-06
+
+- Fixed: Temporary freeze when retrieving game settings.
+- Fixed: Temporary freeze when retrieving controller settings.
+- Fixed: Crash on invalid permission.
+- Changed: Auto-create x360ce.gdb if not exists.
+- Changed: Check XInput DLL architecture and offer upgrade if doesn't match with application.
+- Changed: DinputMask, DinputFile, FakeVID, FakePID and Timeout settings relocated to x360ce.gdb.
+- Changed: Added SettingVersion attribute to x360ce.xml file.
+- Changed: Updated to xinput1_3.dll v3.4.1.1324.
+
+## [3.0.6.39] - 2015-05-16
+
+- Fixed: Crash when reading disk id.
+
+## [3.0.3.36] - 2015-05-12
+
+- Fixed: Thread lock on ThumbUserControl.
+- Changed: Updated to xinput1_3.dll v3.4.1.1299.
+
+## [3.0.3.34] - 2015-05-11
+
+- Fixed: Issue with combo box clearing (Box is empty but INI file is still mapped to old setting).
+- Added: [Game Controllers...] button added to PAD panel.
+
+## [3.0.3.32] - 2015-05-11
+
+- Fixed: Crash when generating anonymous disk Id.
+- Changed: Updated to xinput1_3.dll v3.4.1.1288.
+- Added: Map Axis to Button feature added.
+- Added: Map D-Pad button to Button, Axis and Trigger feature added.
+
+## [3.0.2.25] - 2015-04-30
+
+- Fixed: Left/Right motor periods switched to match with XBox Controller.
+- Changed: Updated to xinput1_3.dll v3.4.1.1245.
+- Added: Force effect direction support added.
+
+## [3.0.2.21] - 2015-04-28
+
+- Fixed: Force feedback controls fixed.
+- Changed: Updated to xinput1_3.dll v3.4.1.1239.
+
+## [3.0.2.19] - 2015-04-26
+
+- Fixed: Left/Right force feedback motor strength track-bars fixed.
+- Added: Confirmation dialog for clear and reset controller settings.
+
+## [3.0.2.17] - 2015-04-26
+
+- Fixed: Crash when generating Unique Disk ID hash.
+- Fixed: Crash when x360ce.xml settings file is corrupted.
+- Fixed: Crash when PeriodicSine force feedback is enabled.
+- Fixed: Map button to axis not working.
+- Changed: "Apply Preset" renamed "Click Here to Apply Preset" to make button function more recognizable.
+- Changed: Updated to xinput1_3.dll v3.4.1.1229.
+- Changed: Default settings games database updated.
+- Added: More help will be displayed in yellow tool-bar.
+- Added: Support for new settings added.
+
+## [3.0.1.8] - 2015-04-19
+
+- Fixed: Force feedback PeriodicSine crash fix.
+- Fixed: Issue with Axis on 64-bit platform.
+- Fixed: Issue with negative axis not working.
+- Changed: Updated to xinput1_3.dll v3.4.1.1173.
+
+## [3.0.1.2] - 2015-04-18
+
+- Fixed: Issue with recording and reporting of Sliders.
+
+## [3.0.1.0] - 2015-04-14
+
+- Changed: A lot of changes, fixes and new bugs.
+
+## [2.1.3.203] - 2014-11-01
+
+- Changed: DeadZone, Anti-DeadZone and Sensitivity feature complete.
+- Changed: Updated to xinput1_3.dll v3.4.0.956.
+
+## [2.1.3.203] - 2014-10-20
+
+- Fixed: Force feedback test fixed.
+- Fixed: Anti-dead-zone drop-down default value selection fix.
+- Fixed: x360ce.Engine.XmlSerializers.dll library is properly embedded as a resource.
+- Fixed: x360ce.Engine post build command line fixed.
+- Changed: Experimental keyboard feature removed.
+
+## [2.1.3.198] - 2014-10-18
+
+- Fixed: Left and Right trigger display value.
+- Fixed: Crash when file product name is not set.
+- Changed: Use of thread pool when scanning games.
+
+## [2.1.2.196] - 2013-02-17
+
+- Fixed: Fix crash on reading DLL version.
+- Fixed: Application crash on Process Corrupted State Exceptions
+- Changed: Updated to xinput1_3.dll v3.4.0.584.
+- Changed: Code validation against Microsoft Managed Recommended Rules.
+- Changed: Show most popular settings on the top on [Global Settings] list.
+- Added: Added 'FirstPerson' device to supported list.
+- Added: Auto-upgrade INI file to Unicode format.
+
+## [2.1.2.189] - 2013-01-26
+
+- Fixed: Crash when [Cancel] is pressed on New Device Form.
+- Changed: Updated to xinput1_3.dll v3.3.1.540.
+
+## [2.1.2.188] - 2013-01-25
+
+- Fixed: Default INI file will be created properly now.
+- Changed: Updated to xinput1_3.dll v3.3.1.526.
+
+## [2.1.2.186] - 2013-01-23
+
+- Fixed: Exception with xinput1_1.dll, xinput1_2.dll or xinput9_1_0.dll file in the directory.
+- Changed: Update check for 'reset' code.
+
+## [2.1.2.184] - 2013-01-22
+
+- Fixed:  Program offers message with download link if Microsoft DirectX not found.
+- Changed: New digital signature.
+- Changed: Updated to xinput1_3.dll v3.3.1.507.
+- Added:  Faster 'reset' method is used for reloading settings.
+
+## [2.0.2.170] - 2012-10-29
+
+- Changed: Updated to Microsoft NET Framework 4.0.
+
+## [2.0.2.163] - 2012-09-23
+
+- Added: AllowOnlyOneCopy option added.
+- Added: Prompt to repair .NET application settings added.
+
+## [2.0.2.158] - 2011-12-16
+
+- Changed: DLL and EXE signed with updated digital certificate.
+
+## [2.0.2.156] - 2011-10-08
+
+- Fixed: Other bug related to loading settings from Internet.
+
+## [2.0.2.154] - 2011-10-08
+
+- Fixed: Application will become visible before checking for missing files.
+- Fixed: XInput library will be re-loaded after loading settings for new device.
+- Fixed: Internet Database buttons now will disable/enable itself properly.
+- Fixed: Loading settings from Internet.
+- Changed: Updated device insertion and removal method which reduced CPU usage.
+- Changed: Other parts of code were optimized to use less CPU resources.
+- Changed: Sortable grids.
+- Changed: Message box updated.
+- Changed: Some icons were updated.
+- Changed: "Search the Internet" CheckBox was added to "New Device Detected" wizard.
+- Changed: Internet features are now enabled by default.
+- Changed: Application option names for Internet settings were renamed.
+- Changed: Internet Database URL TextBox allows to edit URL on double click.
+- Added: Confirmation box on setting deletion from Internet Settings Database.
+
+## [2.0.2.132] - 2011-10-04
+
+- Changed: Code optimizations.
+- Changed: Fixed issue with multiple controllers and settings.
+
+## [2.0.2.128] - 2011-10-02
+
+- Changed: On how INI file works.
+- Changed: Updated to xinput1_3.dll v3.3.1.444.
+- Added: Internet Settings Database feature added.
+- Added: Application now asks to save changes on exit.
+
+## [2.0.2.105] - 2011-07-13
+
+- Added: 'Native' setting was renamed to 'PassThrough'
+
+## [2.0.2.102] - 2011-03-26
+
+- Fixed: Now properly saves HookMode under [InputHook] section.
+
+## [2.0.2.101] - 2011-03-19
+
+- Changed: Microsoft XNA Framework classes updated to 4.0.
+- Added: 'Console' setting support added.
+- Added: Preset for "Philips Wireless PC Controller".
+
+## [2.0.2.98] - 2011-03-18
+
+- Changed: Keyboard Navigation Updated
+- Changed: Updated to xinput1_3.dll v3.3.0.398.
+
+## [2.0.2.96] - 2010-12-20 by tapcio/Virus [not signed]
+- Changed: Compatibility with latest x360ce Library.
+- Added: Preset for "SL-6555-SBK".
+
+## [2.0.2.95] - 2010-11-22 by tapcio/Virus [not signed]
+- Changed: Rename FakeAPI to InputHook to make it compatible to latest x360ce Library.
+
+## [2.0.2.94] - 2010-11-22
+
+- Changed: Digital Signature updated.
+
+## [2.0.2.93] - 2010-11-20
+
+- Changed: Switched to "Microsoft Windows SDK 7.1".
+- Added: Force feedback type option (FFBType) support added.
+
+## [2.0.2.91] - 2010-09-02
+
+- Added: Preset for "Logitech WingMan Formula Force GP USB" (from Martin Kopecký).
+
+## [2.0.2.90] - 2010-09-01
+
+- Fixed: Fixed "Record" feature when pedals are reported as single slider.
+
+## [2.0.2.89] - 2010-08-29
+
+- Changed: AntiDeadzone presets added.
+
+## [2.0.2.88] - 2010-08-29
+
+- Added: Offer update if old version of xinput1_3.dll was found.
+
+## [2.0.2.87] - 2010-08-29
+
+- Changed: Updated to xinput1_3.dll v3.2.0.295.
+- Added: AntiDeadZone settings support added.
+
+## [2.0.2.85] - 2010-08-28
+
+- Added: Preset for "Logitech G27 Racing Wheel" (from chalkman).
+
+## [2.0.2.84] - 2010-08-28
+
+- Fixed: Permission check issues on Windows XP.
+- Changed: Updated to xinput1_3.dll v3.2.0.290.
+- Added: Thumb dead-zone setting support added.
+
+## [2.0.2.80] - 2010-08-28
+
+- Changed: Updated to xinput1_3.dll v3.2.0.273.
+- Changed: Logitech Wheel presets to support "Mafia II" game.
+- Changed: Help section updated.
+
+## [2.0.2.77] - 2010-08-17
+
+Fixed: Disable force feedback effect before closing application.
+
+## [2.0.2.76] - 2010-08-11
+
+- Changed: Updated to xinput1_3.dll v3.2.0.188.
+
+## [2.0.2.75] - 2010-08-11
+
+- Changed: Updated to xinput1_3.dll v3.2.0.180.
+- Changed: FakeWMI and FakeDI merged into FakeMODE.
+- Changed: FakeWinTrust removed.
+- Changed: FakePID and FakeVid option removed.
+- Changed: 'FakeWMI_NOPIDVID' option removed.
+
+## [2.0.2.71] - 2010-08-09
+
+- Changed: Updated to xinput1_3.dll v3.2.0.165.
+- Changed: Default options updated.
+- Added: 'FakeWMI_NOPIDVID' option - Don't change PID/VID in FakeWMI spoofing.
+
+## [2.0.2.67] - 2010-08-05
+
+- Changed: Updated to xinput1_3.dll v3.2.0.138.
+
+## [2.0.2.66] - 2010-08-02
+
+- Changed: Updated to xinput1_3.dll v3.2.0.133.
+- Changed: LeftMotorDirection and RightMotorDirection setting was removed.
+- Changed: Code updated.
+
+## [2.0.2.62] - 2010-05-25
+
+- Changed: Experimental keyboard option hidden.
+
+## [2.0.2.61] - 2010-05-25
+
+- Changed: Updated to xinput1_3.dll v3.2.0.120.
+
+## [2.0.2.52] - 2010-04-24
+
+- Fixed: XNA Framework Resources file fixed.
+- Fixed: Don't reload DLL if value haven't changed in INI.
+- Fixed: Now timer will stop during settings update.
+- Fixed: Don't query devices if none connected.
+- Changed: Assembly file Updated.
+
+## [2.0.2.47] - 2010-04-24
+
+- Fixed: Force feedback test fixed.
+
+## [2.0.2.46] - 2010-04-23
+
+- Changed: Updated to xinput1_3.dll v3.2.0.97.
+
+## [2.0.2.44] - 2010-04-22
+
+- Changed: Updated to xinput1_3.dll v3.2.0.91.
+
+## [2.0.2.43] - 2010-04-22
+
+- Changed: Updated to xinput1_3.dll v3.2.0.81.
+- Changed: Disabled comments in INI.
+
+## [2.0.2.41] - 2010-04-21
+
+- Changed: Reverted back to xinput1_3.dll v3.1.4.1.
+- Changed: XNA Framework Input Code updated to 3.1 version.
+
+## [2.0.2.35] - 2010-04-17
+
+- Fixed: FakeDI option converted to ComboBox
+
+## [2.0.2.34] - 2010-04-17
+
+- Fixed: Issue with Global settings save fix.
+
+## [2.0.2.33] - 2010-04-17
+
+- Fixed: Settings save fixed.
+- Changed: Options combined into groups.
+- Changed: Internal preset file will be removed from disk after load.
+- Added: "Axis To D-Pad" settings group box added.
+- Added: "FakeWinTrust" check box added.
+- Added: Thrustmaster Dual Analog/Power game pads presets (from crazycat)
+
+## [2.0.2.24] - 2010-04-16
+
+- Added: Support for backup settings: [IG_<InstanceGuid>] section.
+
+## [2.0.2.23] - 2010-04-16
+
+- Changed: [FakeAPI]\FakeAPI option removed.
+- Changed: [FakeAPI]\FakeWMI option updated to CheckBox on interface.
+
+## [2.0.2.21] - 2010-04-15
+
+- Changed: Project updated to Visual Studio 2010.
+- Changed: 'Instance' option support added.
+- Changed: xinput1_3.dll updated to 3.2.0.46 version.
+
+## [2.0.2.19] - 2010-04-11
+
+- Changed: signed xinput1_3.dll with trusted certificate.
+
+## [2.0.2.18] - 2010-04-11
+
+- Added: "Logitech Cordless RumblePad 2" by Nexor from Russia.
+
+## [2.0.2.17] - 2010-04-05
+
+- Added: "Saitek Cyborg Rumble Pad" preset by Jorge Fuentes.
+
+## [2.0.2.16] - 2010-03-30
+
+- Fixed: don't elevate if not Vista/7.
+
+## [2.0.2.15] - 2010-03-30
+
+- Added: UAC support added. Application will ask for elevation if it runs from UAC protected area.
+- Added: Status bar updated with information about loaded INI and DLL.
+
+## [2.0.2.13] - 2010-03-28
+
+- Fixed: xBox 360 controller preset thumb stick button assignment.
+- Fixed: VID, PID, ProductName - read-only settings load.
+- Added: Link to Google project added.
+
+## [2.0.2.11] - 2010-03-25
+
+- Fixed: DirectInput rY.
+- Fixed Native settings section location.
+- Added: Added preset for "Controller (Xbox 360 Wireless Receiver for Windows)".
+
+## [2.0.2.9] - 2010-03-21
+
+- Added: Help tab added.
+
+## [2.0.2.8] - 2010-03-19
+
+- Fixed: Recording.
+- Fixed: Auto-saving.
+- Fixed: Thumb Left/Right/Up/Down settings map.
+
+## [2.0.2.3] - 2010-03-17
+
+- Changed: Supports old INI file xbox360cemu.ini if found and new x360ce.ini doesn't exists.
+- Changed: Supports hot-plugging USB devices.
+- Changed: Interface.
+- Added: Can load custom presets from disk.
+
+## [2.0.1.2] - 2010-03-14
+
+- Fixed: bug with multiple controllers attached.
+- Changed: Setting changes now applies instantly.
+- Changed: [Save] button makes changes permanent.
+- Changed: Button names to names used by Microsoft.
+
+## [2.0.0.0] - 2010-03-11
+
+- Changed: All images updated.
+- Added: Pack of new features and improvements.
+- Added: Supports load and save settings.
+- Added: Presets feature added.
+- Added: Supports DirectInput action capture/recording.
+- Added: DirectInput information tab.
+
+## [1.0.3300.21118] by Racer_S
+
+## [1.0.3295.32855] by Racer_S

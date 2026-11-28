@@ -4,6 +4,7 @@ mod assist_library;
 mod art;
 mod cheat_reports;
 mod catch;
+mod controllers;
 mod cheats;
 mod dl_sources;
 mod hosters;
@@ -56,6 +57,9 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            controllers::controllers_status,
+            controllers::controllers_rescan,
+            controllers::controllers_open_engine,
             overlay::overlay_action,
             overlay::overlay_status,
             overlay::desktop_preview,

@@ -1,0 +1,137 @@
+#nullable disable
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Globalization;
+using System.Linq;
+using System.Reflection;
+using System.Resources;
+using System.Runtime.CompilerServices;
+using System.Windows.Forms;
+
+namespace JocysCom.ClassLibrary.Controls.Themes
+{
+	/// <summary>
+	/// Hands out the images of a class generated from a resource file in the theme in use, at the screen's scale.
+	/// </summary>
+	/// <remarks>
+	/// <para>
+	/// The designer code and the program take their images from the class, Properties.Resources for one, and
+	/// Windows Forms draws each at the size it was made. Put in place of the class's own manager before the first
+	/// window is made (<see cref="Install"/>), this one hands out each at the size it shows at on this screen
+	/// (<see cref="ControlsHelper.ScalePicture"/>). Every picture is made at twice the size it shows at 100%, and
+	/// the dark theme's is in a second resource file: for an image named "add_32x32", "add_32x32_dark".
+	/// </para>
+	/// <para>
+	/// When the theme changes, the images on the open windows are swapped for the new theme's. Images a program
+	/// keeps elsewhere, in an image list for one, are for it to fetch again on <see cref="FormsTheme.ThemeChanged"/>;
+	/// <see cref="Themed"/> gives the new theme's image in place of one handed out before.
+	/// </para>
+	/// </remarks>
+	public class ThemeResourceManager : ResourceManager
+	{
+		/// <summary>Puts a manager in place of a resource class's own. Call it before the class's first image is asked for.</summary>
+		/// <param name="resources">The class generated from the resource file, Properties.Resources for one.</param>
+		/// <param name="versionsName">
+		/// Name of the resource file with the dark pictures, such as "MyProgram.Properties.Icons". Without that file the
+		/// images are only scaled.
+		/// </param>
+		public static ThemeResourceManager Install(Type resources, string versionsName)
+		{
+			if (resources is null)
+				throw new ArgumentNullException(nameof(resources));
+			const BindingFlags flags = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+			var field = resources.GetField("resourceMan", flags);
+			var source = resources.GetProperty("ResourceManager", flags)?.GetValue(null, null) as ResourceManager;
+			if (field is null || source is null)
+				throw new ArgumentException("Not a class generated from a resource file: " + resources.FullName, nameof(resources));
+			var manager = new ThemeResourceManager(source.BaseName, resources.Assembly, versionsName);
+			field.SetValue(null, manager);
+			FormsTheme.ThemeChanged += manager.FormsTheme_ThemeChanged;
+			return manager;
+		}
+
+		/// <summary>The icons of this library's own controls, in the theme in use, at the screen's scale.</summary>
+		/// <remarks>
+		/// Each icon is listed in the resource file beside this class with its dark picture, such as "refresh_32x32"
+		/// and "refresh_32x32_dark". The controls take their icons from here rather than from their own designer files,
+		/// so a program shows them in its theme without installing anything.
+		/// </remarks>
+		public static ThemeResourceManager Library => _Library.Value;
+
+		static readonly Lazy<ThemeResourceManager> _Library = new Lazy<ThemeResourceManager>(() =>
+		{
+			var type = typeof(ThemeResourceManager);
+			var manager = new ThemeResourceManager(type.FullName, type.Assembly, type.FullName);
+			FormsTheme.ThemeChanged += manager.FormsTheme_ThemeChanged;
+			return manager;
+		});
+
+		ThemeResourceManager(string baseName, Assembly assembly, string versionsName)
+			: base(baseName, assembly)
+		{
+			if (!string.IsNullOrEmpty(versionsName) && assembly.GetManifestResourceNames().Contains(versionsName + ".resources"))
+				_Versions = new ResourceManager(versionsName, assembly);
+		}
+
+		/// <summary>The dark pictures, or null.</summary>
+		readonly ResourceManager _Versions;
+
+		/// <summary>What was handed out, by theme and name: a resource file makes a new image on every request.</summary>
+		readonly Dictionary<string, object> _Handed = new Dictionary<string, object>();
+
+		/// <summary>The resource name of every image handed out, by the original it was made from.</summary>
+		readonly ConditionalWeakTable<Image, string> _Names = new ConditionalWeakTable<Image, string>();
+
+		/// <inheritdoc/>
+		public override object GetObject(string name)
+		{
+			return GetObject(name, null);
+		}
+
+		/// <inheritdoc/>
+		public override object GetObject(string name, CultureInfo culture)
+		{
+			var dark = FormsTheme.IsDark;
+			var key = (dark ? "dark:" : "light:") + name;
+			lock (_Handed)
+			{
+				object value;
+				if (_Handed.TryGetValue(key, out value))
+					return value;
+				value = dark ? _Versions?.GetObject(name + "_dark", culture) : null;
+				if (value == null)
+					value = base.GetObject(name, culture);
+				if (value is Image original)
+				{
+					string known;
+					if (!_Names.TryGetValue(original, out known))
+						_Names.Add(original, name);
+					value = ControlsHelper.ScalePicture(original);
+				}
+				_Handed.Add(key, value);
+				return value;
+			}
+		}
+
+		/// <summary>The image of the theme in use in place of one handed out before, at the same size.</summary>
+		/// <returns>The image itself when it did not come from here or is already the theme's.</returns>
+		public Image Themed(Image image)
+		{
+			var original = ControlsHelper.GetOriginal(image);
+			string name;
+			if (original is null || !_Names.TryGetValue(original, out name))
+				return image;
+			var current = ControlsHelper.GetOriginal(GetObject(name) as Image);
+			return current is null || ReferenceEquals(current, original)
+				? image
+				: ControlsHelper.ScaleImage(current, image.Size);
+		}
+
+		void FormsTheme_ThemeChanged(object sender, EventArgs e)
+		{
+			foreach (var form in Application.OpenForms.Cast<Form>().ToArray())
+				ControlsHelper.ReplaceImages(form, Themed);
+		}
+	}
+}

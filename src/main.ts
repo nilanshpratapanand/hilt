@@ -9,6 +9,7 @@ import { listen } from '@tauri-apps/api/event';
 import { open } from '@tauri-apps/plugin-dialog';
 import { api, type Art, type CheatRow, type CheatState, type Detected, type DetectSource, type Engine, type FoundArchive, type GameView, type Group, type ModView, type Overview, type ReshadeView } from './api';
 import { icon, mark, type IconName } from './icons';
+import { mountControllers } from './controllers';
 import { initMarket, installReshade, marketClick, marketHtml } from './looks-market';
 import './cheat-reports.css';
 import './motion.css';
@@ -16,7 +17,7 @@ import { initSfx, play, setMuted, sfxMuted, setVolume, sfxVolume, soundNames, ty
 
 // ---------------- state ----------------
 
-type Page = { kind: 'overlay' } | { kind: 'library' } | { kind: 'assist' } | { kind: 'downloads' } | { kind: 'game'; id: string };
+type Page = { kind: 'overlay' } | { kind: 'controllers' } | { kind: 'library' } | { kind: 'assist' } | { kind: 'downloads' } | { kind: 'game'; id: string };
 
 const S = {
   overview: { games: [], selected: null } as Overview,
@@ -675,6 +676,7 @@ function renderSidebar() {
       <button class="side-link ${S.page.kind === 'library' ? 'active' : ''}" data-action="library">${icon('library', 21)}<span>Library</span></button>
       <button class="side-link ${S.page.kind === 'downloads' ? 'active' : ''}" data-action="downloads">${icon('download', 21)}<span>Downloads</span></button>
       <button class="side-link ${S.page.kind === 'overlay' ? 'active' : ''}" data-action="overlay">${icon('layers', 21)}<span>Overlay settings</span></button>
+      <button class="side-link ${S.page.kind === 'controllers' ? 'active' : ''}" data-action="controllers">${icon('gamepad', 21)}<span>Controllers</span></button>
       <button class="side-link ${S.page.kind === 'assist' ? 'active' : ''}" data-action="assist-library">${icon('zap', 21)}<span>Cheat library</span></button>
       <button class="side-link" data-action="add-game">${icon('plus', 21)}<span>Add game</span></button>
     </nav>
@@ -1402,11 +1404,12 @@ function render() {
   if (S.page.kind === 'assist') mountAssist();
   else if (S.page.kind === 'downloads') mountDownloads();
   else if (S.page.kind === 'overlay') void mountOverlay();
+  else if (S.page.kind === 'controllers') void mountControllers(toast);
   else $('#main').innerHTML = S.page.kind === 'library' ? renderLibrary() : renderGame();
   const search = $<HTMLInputElement>('#search');
-  search.disabled = S.page.kind === 'overlay';
+  search.disabled = S.page.kind === 'overlay' || S.page.kind === 'controllers';
   search.value = S.page.kind === 'library' ? S.libraryQuery : S.page.kind === 'downloads' ? downloadQuery() : S.page.kind === 'assist' ? assistQuery() : S.search;
-  search.placeholder = S.page.kind === 'overlay' ? 'Overlay settings' : S.page.kind === 'downloads' ? 'Search your sources' : S.page.kind === 'assist' ? 'Search games and cheat names' : S.page.kind === 'game' ? (S.tab === 'cheats' ? 'Search cheats' : S.tab === 'looks' ? 'Search presets' : 'Search mods') : 'Search library';
+  search.placeholder = S.page.kind === 'controllers' ? 'Controllers' : S.page.kind === 'overlay' ? 'Overlay settings' : S.page.kind === 'downloads' ? 'Search your sources' : S.page.kind === 'assist' ? 'Search games and cheat names' : S.page.kind === 'game' ? (S.tab === 'cheats' ? 'Search cheats' : S.tab === 'looks' ? 'Search presets' : 'Search mods') : 'Search library';
   updateArrows();
 }
 
@@ -1865,6 +1868,7 @@ document.addEventListener('click', async (e) => {
       enterFind();
       return go({ kind: 'downloads' });
     case 'overlay': return go({ kind: 'overlay' });
+    case 'controllers': return go({ kind: 'controllers' });
     case 'library-filter':
       S.libraryFilter=el.dataset.id??'all';return render();
     case 'assist-library':

@@ -1,0 +1,849 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- The target is net462 on purpose (v5 targets net48). A net462 build runs on the installed
+         .NET Framework 4.8 runtime, an in-place upgrade, so users already get 4.8 behaviour; the
+         target only limits the compile-time API surface. Move to net48 only when a needed API
+         forces it. -->
+    <TargetFramework>net462</TargetFramework>
+    <OutputType>WinExe</OutputType>
+    <RootNamespace>x360ce.App</RootNamespace>
+    <AssemblyName>x360ce</AssemblyName>
+    <LangVersion>7.3</LangVersion>
+    <Platforms>AnyCPU;x86;x64</Platforms>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationIcon>..\Resources\Images\shared\app\app.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- The item lists below are the whole content: nothing on disk is compiled or embedded by
+         being there, so a file dropped into the folder cannot change the build unlisted.
+         After any change to this file, compare Assembly.GetManifestResourceNames() of the built
+         program with the one before. A changed name builds green and then throws
+         MissingManifestResourceException in InitializeComponent. The embedded files are named
+         x360ce.App.Resources.* after RootNamespace, which the code looks them up by, and
+         Documents/App_0_Release.ps1 (Test-EmbeddedSignatures) prints them without that prefix,
+         so RootNamespace stays x360ce.App. -->
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <!-- Properties/AssemblyInfo.cs carries the version and attributes, as before. -->
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <!-- The signing and packaging scripts read bin\Release, bin\Release_x86 and
+         bin\Release_x64, so the output folders keep their names and no framework folder is
+         added beneath them. -->
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Prefer32Bit>false</Prefer32Bit>
+    <DebugType>embedded</DebugType>
+    <DebugSymbols>true</DebugSymbols>
+    <!-- The title and error reports show the build date, read from the time the linker writes
+         into the file's header. A deterministic build writes a content hash there instead. -->
+    <Deterministic>false</Deterministic>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)' == 'Debug|x86'">
+    <OutputPath>bin\Debug_x86\</OutputPath>
+    <DefineConstants>DEBUG;TRACE;CODE_ANALYSIS</DefineConstants>
+    <PlatformTarget>x86</PlatformTarget>
+    <Optimize>false</Optimize>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)' == 'Release|x86'">
+    <OutputPath>bin\Release_x86\</OutputPath>
+    <DefineConstants>TRACE</DefineConstants>
+    <Optimize>true</Optimize>
+    <PlatformTarget>x86</PlatformTarget>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)' == 'Debug|x64'">
+    <OutputPath>bin\Debug_x64\</OutputPath>
+    <DefineConstants>TRACE;DEBUG</DefineConstants>
+    <PlatformTarget>x64</PlatformTarget>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)' == 'Release|x64'">
+    <OutputPath>bin\Release_x64\</OutputPath>
+    <DefineConstants>TRACE</DefineConstants>
+    <Optimize>true</Optimize>
+    <PlatformTarget>x64</PlatformTarget>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)' == 'Debug|AnyCPU'">
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <OutputPath>bin\Debug\</OutputPath>
+    <DefineConstants>TRACE;DEBUG</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)' == 'Release|AnyCPU'">
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <OutputPath>bin\Release\</OutputPath>
+    <DefineConstants>TRACE</DefineConstants>
+    <Optimize>true</Optimize>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Microsoft.CSharp" />
+    <Reference Include="SharpDX">
+      <HintPath>Resources\SharpDX\SharpDX.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="SharpDX.DirectInput">
+      <HintPath>Resources\SharpDX\SharpDX.DirectInput.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="PresentationCore" />
+    <Reference Include="PresentationFramework" />
+    <Reference Include="System.Xaml" />
+    <Reference Include="WindowsBase" />
+    <Reference Include="System" />
+    <Reference Include="System.ComponentModel.DataAnnotations" />
+    <Reference Include="System.configuration" />
+    <Reference Include="System.Configuration.Install" />
+    <Reference Include="System.Data" />
+    <Reference Include="System.Data.Entity" />
+    <Reference Include="System.Design" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.EnterpriseServices" />
+    <Reference Include="System.Management" />
+    <Reference Include="System.Management.Instrumentation" />
+    <Reference Include="System.Runtime.Serialization" />
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Xml" />
+    <Reference Include="UIAutomationProvider" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="Common\AdminCommand.cs" />
+    <Compile Include="Common\AppHelper.cs" />
+    <Compile Include="Common\AppFonts.cs" />
+    <Compile Include="Common\AutoMapHelper.cs" />
+    <Compile Include="Common\CertificateHelper.cs" />
+    <Compile Include="Common\CloudClient.cs" />
+    <Compile Include="Common\Update\UpdateClient.cs" />
+    <Compile Include="Common\Update\UpdateRelease.cs" />
+    <Compile Include="Common\Update\SdlUpdateClient.cs" />
+    <Compile Include="Common\Update\HidHideSetupClient.cs" />
+    <Compile Include="Common\CloudItem.cs" />
+    <Compile Include="Common\CloudState.cs" />
+    <Compile Include="Common\DeadZoneControlsLink.cs" />
+    <Compile Include="Common\DInput\DeviceRouting.cs" />
+    <Compile Include="Common\DInput\DInputEventArgs.cs" />
+    <Compile Include="Common\DInput\DInputException.cs" />
+    <Compile Include="Common\DInput\DInputHelper.cs" />
+    <Compile Include="Common\DInput\DInputHelper.Plugins.cs" />
+    <Compile Include="Common\DInput\DInputHelper.Scripts.cs" />
+    <Compile Include="Common\DInput\DInputHelper.Step1.UpdateDevices.cs" />
+    <Compile Include="Common\DInput\DInputHelper.Step2.UpdateDiStates.cs" />
+    <Compile Include="Common\DInput\DInputHelper.Step4.CombineXiStates.cs" />
+    <Compile Include="Common\DInput\DInputHelper.Step3.UpdateXiStates.cs" />
+    <Compile Include="Common\DInput\DInputHelper.Step5.VirtualDevices.cs" />
+    <Compile Include="Common\DInput\DInputHelper.Step6.RetrieveXiStates.cs" />
+    <Compile Include="Common\DInput\DInputHelper.Recording.cs" />
+    <Compile Include="Common\DInput\DInputHelper.Test.cs" />
+    <Compile Include="Common\DInput\DeviceTest.cs" />
+    <Compile Include="Common\DInput\MouseStick.cs" />
+    <Compile Include="Common\Recording\ReportRecorder.cs" />
+    <Compile Include="Common\Recording\ReportRecorder.Header.cs" />
+    <Compile Include="Common\Recording\ReportRecorder.Stall.cs" />
+    <Compile Include="Common\Recording\ShareSafe.cs" />
+    <Compile Include="Common\DInput\DInputHelper.XInputLibrarry.cs" />
+    <Compile Include="Common\DInput\DeviceSwitch.cs" />
+    <Compile Include="Common\DInput\UsbPortCycle.cs" />
+    <Compile Include="Common\DInput\ElevatedDevices.cs" />
+    <Compile Include="Common\DInput\Recorder.cs" />
+    <Compile Include="Common\DInput\VirtualDriverInstaller.cs" />
+    <Compile Include="Common\DInput\VirtualError.cs" />
+    <Compile Include="Common\DInput\SystemXInput.cs" />
+    <Compile Include="Common\DInput\XInputPlaces.cs" />
+    <Compile Include="Common\DInput\XInputReorderPlan.cs" />
+    <Compile Include="Common\DInput\XInputReorderRunner.cs" />
+    <Compile Include="Common\Extensions.cs" />
+    <Compile Include="Common\ImageInfo.cs" />
+    <Compile Include="Common\ImageInfos.cs" />
+    <Compile Include="Common\NavImageType.cs" />
+    <Compile Include="Common\SettingChangedEventArgs.cs" />
+    <Compile Include="Common\UpdateFrequency.cs" />
+    <Compile Include="Common\HookMode.cs" />
+    <Compile Include="Common\KeyValuePair.cs" />
+    <Compile Include="Common\LogItem.cs" />
+    <Compile Include="Common\AiOptions.cs" />
+    <Compile Include="Common\Options.cs" />
+    <Compile Include="Common\RuntimePolicyHelper.cs" />
+    <Compile Include="Common\SettingEventArgs.cs" />
+    <Compile Include="Common\SettingsManager.cs" />
+    <Compile Include="Common\SettingsManager.Events.cs" />
+    <Compile Include="Common\SettingsManager.XML.cs" />
+    <Compile Include="Common\TaskName.cs" />
+    <Compile Include="Common\UiTree\UiHelp.cs" />
+    <Compile Include="Common\UiTree\UiCatalog.Devices.cs" />
+    <Compile Include="Common\UiTree\UiCatalog.Input.cs" />
+    <Compile Include="Common\UiTree\UiCatalog.Settings.cs" />
+    <Compile Include="Common\UiTree\UiCatalog.Lists.cs" />
+    <Compile Include="Common\UiTree\UiCatalog.Main.cs" />
+    <Compile Include="Common\UiTree\UiCatalog.Mapping.cs" />
+    <Compile Include="Common\UiTree\UiCatalog.Options.cs" />
+    <Compile Include="Common\UiTree\UiCatalog.Pad.cs" />
+    <Compile Include="Common\Vendor.cs" />
+    <Compile Include="Common\ControlHelper.cs" />
+    <Compile Include="Common\WinVerify.cs" />
+    <Compile Include="Controls\JcDataGridView.cs">
+      <SubType>Component</SubType>
+    </Compile>
+    <Compile Include="Controls\OptionsInternetUserControl.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Controls\OptionsPluginsUserControl.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Controls\OptionsPluginsUserControl.Designer.cs">
+      <DependentUpon>OptionsPluginsUserControl.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Controls\OptionsSettingsUserControl.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Controls\OptionsSettingsUserControl.Designer.cs">
+      <DependentUpon>OptionsSettingsUserControl.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Controls\OptionsUpdateUserControl.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Controls\OptionsUpdateUserControl.Designer.cs">
+      <DependentUpon>OptionsUpdateUserControl.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Controls\OptionsInternetUserControl.Designer.cs">
+      <DependentUpon>OptionsInternetUserControl.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Controls\MouseDemoUserControl.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Controls\MouseDemoUserControl.Designer.cs">
+      <DependentUpon>MouseDemoUserControl.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Controls\MouseStickUserControl.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Controls\MouseStickUserControl.Designer.cs">
+      <DependentUpon>MouseStickUserControl.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Controls\RecorderUserControl.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Controls\RecorderUserControl.Designer.cs">
+      <DependentUpon>RecorderUserControl.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Controls\DebugUserControl.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Controls\DebugUserControl.Designer.cs">
+      <DependentUpon>DebugUserControl.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Controls\PadTabPages\General\InputChips.cs" />
+    <Compile Include="Controls\PadTabPages\General\InputChipGroup.cs" />
+    <Compile Include="Controls\PadTabPages\General\InputUserControl.cs" />
+    <Compile Include="Controls\PadTabPages\General\NavImages.cs" />
+    <Compile Include="Controls\PadTabPages\General\XboxImageUserControl.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Controls\PadTabPages\General\PadControlImager.cs" />
+    <Compile Include="Controls\PadTabPages\AxisToDPadChart.cs">
+      <SubType>Component</SubType>
+    </Compile>
+    <Compile Include="Controls\PadTabPages\IPadControl.cs" />
+    <Compile Include="Controls\PadTabPages\WheelChartUserControl.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Controls\PadTabPages\WheelChartUserControl.Designer.cs">
+      <DependentUpon>WheelChartUserControl.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Controls\MapExpressionToggle.cs">
+      <SubType>Component</SubType>
+    </Compile>
+    <Compile Include="Controls\WidestTextButton.cs">
+      <SubType>Component</SubType>
+    </Compile>
+    <Compile Include="Controls\PresetsGridUserControl.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Controls\PresetsGridUserControl.Designer.cs">
+      <DependentUpon>PresetsGridUserControl.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Controls\ProgramsGridUserControl.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Controls\ProgramsGridUserControl.Designer.cs">
+      <DependentUpon>ProgramsGridUserControl.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Controls\SettingsGridUserControl.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Controls\SettingsGridUserControl.Designer.cs">
+      <DependentUpon>SettingsGridUserControl.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Controls\SummariesGridUserControl.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Controls\SummariesGridUserControl.Designer.cs">
+      <DependentUpon>SummariesGridUserControl.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Controls\XInputDevicesUserControl.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Controls\XInputDevicesUserControl.Designer.cs">
+      <DependentUpon>XInputDevicesUserControl.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Controls\UserDevicesUserControl.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Controls\UserDevicesUserControl.Designer.cs">
+      <DependentUpon>UserDevicesUserControl.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Controls\AboutControl.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Controls\AboutControl.Designer.cs">
+      <DependentUpon>AboutControl.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Controls\AxisToButtonUserControl.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Controls\AxisToButtonUserControl.Designer.cs">
+      <DependentUpon>AxisToButtonUserControl.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Forms\BaseFormWithHeader.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Forms\BaseFormWithHeader.Designer.cs">
+      <DependentUpon>BaseFormWithHeader.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Controls\CloudUserControl.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Controls\CloudUserControl.Designer.cs">
+      <DependentUpon>CloudUserControl.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Controls\PadTabPages\DirectInputControl.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Controls\PadTabPages\PluginDeviceUserControl.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Controls\PadTabPages\SdlUserControl.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Controls\SdlPresetsUserControl.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Controls\PadTabPages\DirectInputControl.Designer.cs">
+      <DependentUpon>DirectInputControl.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Controls\GameDetailsUserControl.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Controls\GameDetailsUserControl.Designer.cs">
+      <DependentUpon>GameDetailsUserControl.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Forms\DebugForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Forms\DebugForm.Designer.cs">
+      <DependentUpon>DebugForm.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Forms\DeveloperToolsForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Forms\DeveloperToolsForm.Designer.cs">
+      <DependentUpon>DeveloperToolsForm.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Forms\ErrorReportForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Forms\ErrorReportForm.Designer.cs">
+      <DependentUpon>ErrorReportForm.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Forms\TestDeviceForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Forms\TestDeviceForm.Designer.cs">
+      <DependentUpon>TestDeviceForm.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Forms\TestDeviceViews.cs">
+      <SubType>Component</SubType>
+    </Compile>
+    <Compile Include="Forms\HardwareForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Forms\HardwareForm.Designer.cs">
+      <DependentUpon>HardwareForm.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Forms\LoadPresetsForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Forms\LoadPresetsForm.Designer.cs">
+      <DependentUpon>LoadPresetsForm.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Forms\MapDeviceToControllerForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Forms\MapDeviceToControllerForm.Designer.cs">
+      <DependentUpon>MapDeviceToControllerForm.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Controls\AxisMapUserControl.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Controls\AxisMapUserControl.Designer.cs">
+      <DependentUpon>AxisMapUserControl.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Controls\LoadingCircle.cs">
+      <SubType>Component</SubType>
+    </Compile>
+    <Compile Include="Controls\LoadingCircle.Designer.cs">
+      <DependentUpon>LoadingCircle.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Controls\LoadingCircleToolStripMenuItem.cs" />
+    <Compile Include="Controls\OptionsUserControl.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Controls\OptionsUserControl.Designer.cs">
+      <DependentUpon>OptionsUserControl.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Controls\PadControl.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Controls\PadControl.Designer.cs">
+      <DependentUpon>PadControl.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Controls\PadTabPages\GamesControl.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Controls\PadTabPages\GamesControl.Designer.cs">
+      <DependentUpon>GamesControl.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Forms\PromptForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Forms\PromptForm.Designer.cs">
+      <DependentUpon>PromptForm.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Forms\WebBrowserForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Forms\WebBrowserForm.Designer.cs">
+      <DependentUpon>WebBrowserForm.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Global.cs" />
+    <Compile Include="GlobalSuppressions.cs" />
+    <Compile Include="Issues\AiAccessIssue.cs" />
+    <Compile Include="Issues\AiSkillIssue.cs" />
+    <Compile Include="Issues\OnChangeIssue.cs" />
+    <Compile Include="Issues\PluginIssue.cs" />
+    <Compile Include="Issues\ArchitectureIssue.cs" />
+    <Compile Include="Issues\CppRuntimeDetector.cs" />
+    <Compile Include="Issues\CppX64RuntimeInstallIssue.cs" />
+    <Compile Include="Issues\CppX86RuntimeInstallIssue.cs" />
+    <Compile Include="Issues\ExeFileIssue.cs" />
+    <Compile Include="Issues\HidHideIssue.cs" />
+    <Compile Include="Issues\RawInputMissingIssue.cs" />
+    <Compile Include="Issues\HotfixIssue.cs" />
+    <Compile Include="Issues\VirtualDeviceDriverIssue.cs" />
+    <Compile Include="Issues\VirtualDriverNotWorkingIssue.cs" />
+    <Compile Include="Issues\ForceFeedbackIssue.cs" />
+    <Compile Include="Issues\LeftoverVirtualPadsIssue.cs" />
+    <Compile Include="Issues\UnfinishedVirtualPadsIssue.cs" />
+    <Compile Include="Issues\RestartToFinishRemovalIssue.cs" />
+    <Compile Include="Issues\SwitchedOffControllersIssue.cs" />
+    <Compile Include="Issues\XboxDirectInputIssue.cs" />
+    <Compile Include="Issues\XboxDriversIssue.cs" />
+    <Compile Include="MainForm.Hotkey.cs">
+      <DependentUpon>MainForm.cs</DependentUpon>
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="MainForm.Tray.cs">
+      <DependentUpon>MainForm.cs</DependentUpon>
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="MainForm.Update.cs">
+      <DependentUpon>MainForm.cs</DependentUpon>
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Mcp\AiAccessSettings.cs" />
+    <Compile Include="Mcp\McpTools.cs" />
+    <Compile Include="Mcp\PortPlan.cs" />
+    <Compile Include="Plugins\PluginDevices.cs" />
+    <Compile Include="Plugins\PluginDeviceTools.cs" />
+    <Compile Include="Plugins\PluginDocs.cs" />
+    <Compile Include="Plugins\PluginKit.cs" />
+    <Compile Include="Plugins\PluginManager.cs" />
+    <Compile Include="Plugins\PluginMcpDoors.cs" />
+    <Compile Include="Plugins\PluginSettings.cs" />
+    <Compile Include="Plugins\PluginSettingsView.cs" />
+    <Compile Include="Program.AdminCommands.cs" />
+    <Compile Include="Program.cs" />
+    <Compile Include="Properties\AssemblyInfo.cs" />
+    <Compile Include="Common\SettingsMapItem.cs" />
+    <Compile Include="Properties\Resources.Designer.cs">
+      <AutoGen>True</AutoGen>
+      <DesignTime>True</DesignTime>
+      <DependentUpon>Resources.resx</DependentUpon>
+    </Compile>
+    <Compile Include="Service\RemoteService.cs" />
+    <Compile Include="ViGEm\Client\Enums\BusAnswer.cs" />
+    <Compile Include="ViGEm\Client\Enums\VIGEM_TARGET_TYPE.cs" />
+    <Compile Include="ViGEm\Client\Enums\XUSB_REPORT.cs" />
+    <Compile Include="ViGEm\Client\ViGEmException.cs" />
+    <Compile Include="ViGEm\Client\Targets\Xbox360Controller.cs" />
+    <Compile Include="ViGEm\Client\Targets\Xbox360\Xbox360FeedbackReceivedEventArgs.cs" />
+    <Compile Include="ViGEm\Client\ViGEmClient.cs" />
+    <Compile Include="ViGEm\Client\ViGEmClient.Native.cs" />
+    <Compile Include="ViGEm\Client\ViGEmClient.x360ce.cs" />
+    <Compile Include="ViGEm\Client\ViGEmTarget.cs" />
+    <Compile Include="ViGEm\Client\Enums\VIGEM_ERROR.cs" />
+    <Compile Include="ViGEm\HidGuardianHelper.cs" />
+    <EmbeddedResource Include="Controls\AboutControl.resx">
+      <DependentUpon>AboutControl.cs</DependentUpon>
+      <SubType>Designer</SubType>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Controls\AxisToButtonUserControl.resx">
+      <DependentUpon>AxisToButtonUserControl.cs</DependentUpon>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Controls\OptionsInternetUserControl.resx">
+      <DependentUpon>OptionsInternetUserControl.cs</DependentUpon>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Controls\DebugUserControl.resx">
+      <DependentUpon>DebugUserControl.cs</DependentUpon>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Controls\PresetsGridUserControl.resx">
+      <DependentUpon>PresetsGridUserControl.cs</DependentUpon>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Controls\ProgramsGridUserControl.resx">
+      <DependentUpon>ProgramsGridUserControl.cs</DependentUpon>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Controls\SettingsGridUserControl.resx">
+      <DependentUpon>SettingsGridUserControl.cs</DependentUpon>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Controls\SummariesGridUserControl.resx">
+      <DependentUpon>SummariesGridUserControl.cs</DependentUpon>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Controls\UserDevicesUserControl.resx">
+      <DependentUpon>UserDevicesUserControl.cs</DependentUpon>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Forms\BaseFormWithHeader.resx">
+      <DependentUpon>BaseFormWithHeader.cs</DependentUpon>
+      <SubType>Designer</SubType>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Controls\CloudUserControl.resx">
+      <DependentUpon>CloudUserControl.cs</DependentUpon>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Controls\PadTabPages\DirectInputControl.resx">
+      <DependentUpon>DirectInputControl.cs</DependentUpon>
+      <SubType>Designer</SubType>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Controls\GameDetailsUserControl.resx">
+      <DependentUpon>GameDetailsUserControl.cs</DependentUpon>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Forms\DebugForm.resx">
+      <DependentUpon>DebugForm.cs</DependentUpon>
+      <SubType>Designer</SubType>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Forms\DeveloperToolsForm.resx">
+      <DependentUpon>DeveloperToolsForm.cs</DependentUpon>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Forms\HardwareForm.resx">
+      <DependentUpon>HardwareForm.cs</DependentUpon>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Forms\LoadPresetsForm.resx">
+      <DependentUpon>LoadPresetsForm.cs</DependentUpon>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Forms\MapDeviceToControllerForm.resx">
+      <DependentUpon>MapDeviceToControllerForm.cs</DependentUpon>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Controls\AxisMapUserControl.resx">
+      <DependentUpon>AxisMapUserControl.cs</DependentUpon>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Controls\OptionsUserControl.resx">
+      <DependentUpon>OptionsUserControl.cs</DependentUpon>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Controls\PadControl.resx">
+      <DependentUpon>PadControl.cs</DependentUpon>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Controls\PadTabPages\GamesControl.resx">
+      <DependentUpon>GamesControl.cs</DependentUpon>
+      <SubType>Designer</SubType>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Forms\PromptForm.resx">
+      <DependentUpon>PromptForm.cs</DependentUpon>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Forms\WebBrowserForm.resx">
+      <DependentUpon>WebBrowserForm.cs</DependentUpon>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Properties\Resources.resx">
+      <Generator>PublicResXFileCodeGenerator</Generator>
+      <SubType>Designer</SubType>
+      <LastGenOutput>Resources.Designer.cs</LastGenOutput>
+    </EmbeddedResource>
+    <!-- Written by scripts\art\build_icons.py: the icons at larger sizes and for the dark theme. -->
+    <EmbeddedResource Include="Properties\Icons.resx" />
+    <None Include="app.config" />
+    <!-- The documents live once, under docs, and are rendered when shown. -->
+    <EmbeddedResource Include="..\docs\Help.v4.md">
+      <Link>Documents\Help.v4.md</Link>
+    </EmbeddedResource>
+    <!-- The rest of the skill: v3's help, and both programs' interface descriptions. -->
+    <EmbeddedResource Include="..\docs\Help.v3.md">
+      <Link>Documents\Help.v3.md</Link>
+    </EmbeddedResource>
+    <!-- How plugins work, and what x360ce.exe /PluginKit writes: the build settings, the build script and the sample, as text. -->
+    <EmbeddedResource Include="..\docs\Help.Plugins.md">
+      <Link>Documents\Help.Plugins.md</Link>
+    </EmbeddedResource>
+    <!-- How AutoHotkey scripts reach x360ce, for the AI skill's references. -->
+    <EmbeddedResource Include="..\docs\Help.AutoHotkey.md">
+      <Link>Documents\Help.AutoHotkey.md</Link>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\Plugins\Directory.Build.props">
+      <LogicalName>x360ce.App.Documents.PluginKit.Directory.Build.props</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\Plugins\Build-Plugins.ps1">
+      <LogicalName>x360ce.App.Documents.PluginKit.Build-Plugins.ps1</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\Plugins\TestController\TestController.cs">
+      <LogicalName>x360ce.App.Documents.PluginKit.TestController.cs</LogicalName>
+    </EmbeddedResource>
+    <!-- The AutoHotkey library x360ce writes to Documents\AutoHotkey\Lib when scripts are allowed. -->
+    <EmbeddedResource Include="..\AutoHotkey\x360ce.ahk">
+      <LogicalName>x360ce.App.Documents.x360ce.ahk</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\skills\x360ce\references\ui-tree-v4.md">
+      <Link>Documents\x360ce.ui-tree-v4.md</Link>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\skills\x360ce\references\ui-tree-v4.json">
+      <Link>Documents\x360ce.ui-tree-v4.json</Link>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\skills\x360ce\references\ui-tree-v3.md">
+      <Link>Documents\x360ce.ui-tree-v3.md</Link>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\skills\x360ce\references\ui-tree-v3.json">
+      <Link>Documents\x360ce.ui-tree-v3.json</Link>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\skills\x360ce\SKILL.md">
+      <Link>Documents\x360ce.SKILL.md</Link>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\docs\Help.HidGuardian.md">
+      <Link>Documents\Help.HidGuardian.md</Link>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\docs\Help.HidHide.md">
+      <Link>Documents\Help.HidHide.md</Link>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\docs\Help.ForceFeedback.md">
+      <Link>Documents\Help.ForceFeedback.md</Link>
+    </EmbeddedResource>
+    <Compile Include="Forms\HelpForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Common\HotkeyHelper.cs" />
+    <Compile Include="Common\OverlayNote.cs" />
+    <Compile Include="Common\SettingsManager.LoadAndSync.cs" />
+    <None Include="Properties\Settings.settings">
+      <Generator>SettingsSingleFileGenerator</Generator>
+      <LastGenOutput>Settings.Designer.cs</LastGenOutput>
+    </None>
+    <Compile Include="Properties\Settings.Designer.cs">
+      <AutoGen>True</AutoGen>
+      <DependentUpon>Settings.settings</DependentUpon>
+      <DesignTimeSharedInput>True</DesignTimeSharedInput>
+    </Compile>
+    <Compile Include="MainControl.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="MainControl.Designer.cs">
+      <DependentUpon>MainControl.cs</DependentUpon>
+    </Compile>
+    <Compile Include="MainForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="MainForm.Designer.cs">
+      <DependentUpon>MainForm.cs</DependentUpon>
+    </Compile>
+    <EmbeddedResource Include="Resources\x360ce_Games.xml.gz" />
+    <EmbeddedResource Include="Resources\x360ce.Layouts.xml.gz" />
+    <EmbeddedResource Include="Resources\x360ce.Programs.xml.gz" />
+    <EmbeddedResource Include="Resources\ViGEmBus.zip" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="MainForm.resx">
+      <DependentUpon>MainForm.cs</DependentUpon>
+      <SubType>Designer</SubType>
+    </EmbeddedResource>
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Resources\DXTweak\DXTweak2.exe" />
+    <EmbeddedResource Include="Resources\ViGEmClient\x64\ViGEmClient.dll" />
+    <EmbeddedResource Include="Resources\ViGEmClient\x86\ViGEmClient.dll" />
+    <EmbeddedResource Include="Documents\License.txt" />
+    <EmbeddedResource Include="Resources\SharpDX\SharpDX.DirectInput.dll" />
+    <EmbeddedResource Include="Resources\SharpDX\SharpDX.dll" />
+    <EmbeddedResource Include="Resources\HidGuardian.zip" />
+    <None Include="Resources\SharpDX\SharpDX.xml">
+      <SubType>Designer</SubType>
+    </None>
+    <EmbeddedResource Include="Presets\Vendors.xml">
+      <SubType>Form</SubType>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Documents\ChangeLog.txt" />
+    <!-- The About page's Program tab: the program, who made it, and what it carries from others. -->
+    <EmbeddedResource Include="Documents\Program.md" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The pictures live once, under Resources\Images: shared by both programs, or this
+         program's own. The ones the code loads by name keep their Images\ names through Link. -->
+    <EmbeddedResource Include="..\Resources\Images\shared\xbox\MarkAxis.png">
+      <Link>Images\MarkAxis.png</Link>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\Resources\Images\shared\xbox\MarkButton.png">
+      <Link>Images\MarkButton.png</Link>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\Resources\Images\shared\xbox\MarkController.png">
+      <Link>Images\MarkController.png</Link>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\Resources\Images\shared\xbox\xboxControllerFront_512x352.png">
+      <Link>Images\xboxControllerFront.png</Link>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\Resources\Images\shared\xbox\xboxControllerFrontDark_512x352.png">
+      <Link>Images\xboxControllerFrontDark.png</Link>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\Resources\Images\shared\xbox\xboxControllerTop_512x210.png">
+      <Link>Images\xboxControllerTop.png</Link>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\Resources\Images\shared\xbox\xboxControllerTopDark_512x210.png">
+      <Link>Images\xboxControllerTopDark.png</Link>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\Resources\Images\v4\xbox\nav\NavActive.png">
+      <Link>Images\Nav\NavActive.png</Link>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\Resources\Images\v4\xbox\nav\NavAxisActive.png">
+      <Link>Images\Nav\NavAxisActive.png</Link>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\Resources\Images\v4\xbox\nav\NavDownActive.png">
+      <Link>Images\Nav\NavDownActive.png</Link>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\Resources\Images\v4\xbox\nav\NavDownNormal.png">
+      <Link>Images\Nav\NavDownNormal.png</Link>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\Resources\Images\v4\xbox\nav\NavDownRecord.png">
+      <Link>Images\Nav\NavDownRecord.png</Link>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\Resources\Images\v4\xbox\nav\NavLeftActive.png">
+      <Link>Images\Nav\NavLeftActive.png</Link>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\Resources\Images\v4\xbox\nav\NavLeftNormal.png">
+      <Link>Images\Nav\NavLeftNormal.png</Link>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\Resources\Images\v4\xbox\nav\NavLeftRecord.png">
+      <Link>Images\Nav\NavLeftRecord.png</Link>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\Resources\Images\v4\xbox\nav\NavNormal.png">
+      <Link>Images\Nav\NavNormal.png</Link>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\Resources\Images\v4\xbox\nav\NavRecord.png">
+      <Link>Images\Nav\NavRecord.png</Link>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\Resources\Images\v4\xbox\nav\NavRightActive.png">
+      <Link>Images\Nav\NavRightActive.png</Link>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\Resources\Images\v4\xbox\nav\NavRightNormal.png">
+      <Link>Images\Nav\NavRightNormal.png</Link>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\Resources\Images\v4\xbox\nav\NavRightRecord.png">
+      <Link>Images\Nav\NavRightRecord.png</Link>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\Resources\Images\v4\xbox\nav\NavTriggerActive.png">
+      <Link>Images\Nav\NavTriggerActive.png</Link>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\Resources\Images\v4\xbox\nav\NavUpActive.png">
+      <Link>Images\Nav\NavUpActive.png</Link>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\Resources\Images\v4\xbox\nav\NavUpNormal.png">
+      <Link>Images\Nav\NavUpNormal.png</Link>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\Resources\Images\v4\xbox\nav\NavUpRecord.png">
+      <Link>Images\Nav\NavUpRecord.png</Link>
+    </EmbeddedResource>
+    <None Include="..\Resources\Images\shared\**;..\Resources\Images\v4\**" Exclude="@(EmbeddedResource)" LinkBase="Images" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The fonts the program carries (Common\AppFonts.cs), each with its SIL Open Font Licence. -->
+    <EmbeddedResource Include="..\Resources\Fonts\Selawik\selawk.ttf">
+      <Link>Resources\Fonts\Selawik\selawk.ttf</Link>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\Resources\Fonts\Selawik\selawkb.ttf">
+      <Link>Resources\Fonts\Selawik\selawkb.ttf</Link>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\Resources\Fonts\Selawik\OFL.txt">
+      <Link>Resources\Fonts\Selawik\OFL.txt</Link>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\Resources\Fonts\Inconsolata\Inconsolata-Medium.ttf">
+      <Link>Resources\Fonts\Inconsolata\Inconsolata-Medium.ttf</Link>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\Resources\Fonts\Inconsolata\OFL.txt">
+      <Link>Resources\Fonts\Inconsolata\OFL.txt</Link>
+    </EmbeddedResource>
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Engine\x360ce.Engine.csproj" />
+    <ProjectReference Include="..\PluginApi\x360ce.Plugins.csproj" />
+  </ItemGroup>
+  <Target Name="PopulateEmbeddedFiles" AfterTargets="BeforeCompile" BeforeTargets="CoreCompile">
+    <ItemGroup>
+      <EmbeddedFiles Include="@(Compile);@(AdditionalFiles)" />
+    </ItemGroup>
+  </Target>
+  <!--
+    The plugins embedded in this application. The contract project, ..\PluginApi, builds them the way any plugin
+    is built, into Plugins beside the contract this build references, so a release signs them before they are
+    embedded here. Each is the DLL named like its folder; any other DLL beside it would be a dependency, which an
+    embedded plugin cannot have. They are staged with the other generated files below, under Resources.Plugins,
+    where the plugin manager looks.
+  -->
+  <Target Name="EmbedPlugins" AfterTargets="ResolveReferences" BeforeTargets="StageGeneratedResources">
+    <PropertyGroup>
+      <EmbeddedPluginsDir>@(ReferencePath->WithMetadataValue('Filename','x360ce.Plugins')->'%(RootDir)%(Directory)')Plugins</EmbeddedPluginsDir>
+    </PropertyGroup>
+    <ItemGroup>
+      <EmbeddedPluginDll Include="$(EmbeddedPluginsDir)\**\*.dll" />
+      <GeneratedResource Include="@(EmbeddedPluginDll)" Condition="'%(EmbeddedPluginDll.RecursiveDir)' == '%(EmbeddedPluginDll.Filename)\'">
+        <EmbeddedName>Plugins.%(Filename).dll</EmbeddedName>
+      </GeneratedResource>
+    </ItemGroup>
+    <Error Condition="'@(EmbeddedPluginDll)' == ''" Text="No plugins to embed in $(EmbeddedPluginsDir). Building ..\PluginApi\x360ce.Plugins.csproj builds them." />
+  </Target>
+  <!--
+    Files produced by the build and embedded into this application. They are staged in
+    the intermediate folder, which MSBuild already keeps separate per configuration and
+    per platform, so a Debug build and a Release build cannot overwrite each other's
+    copy the way a single folder shared by every build did. LogicalName fixes the name
+    each file carries inside the assembly, so where a file is staged no longer decides
+    what the running application looks it up by.
+  -->
+  <Target Name="StageGeneratedResources" AfterTargets="ResolveReferences" BeforeTargets="PrepareResources">
+    <ItemGroup>
+      <!-- Taken from the resolved reference rather than a second copy of the path. -->
+      <GeneratedResource Include="@(ReferencePath)" Condition="'%(Filename)%(Extension)' == 'x360ce.Engine.dll'">
+        <EmbeddedName>x360ce.Engine.dll</EmbeddedName>
+      </GeneratedResource>
+      <!--
+        The symbols of the same library. A library loaded from bytes has no file on disk for
+        the runtime to find symbols beside, so without carrying them here every frame inside
+        it reaches a crash report with no file and no line number.
+      -->
+      <GeneratedResource Include="@(ReferencePath->'%(RootDir)%(Directory)%(Filename).pdb')" Condition="'%(Filename)' == 'x360ce.Engine' And Exists('%(RootDir)%(Directory)%(Filename).pdb')">
+        <EmbeddedName>x360ce.Engine.pdb</EmbeddedName>
+      </GeneratedResource>
+      <!-- The types plugins implement, which every plugin binds to by name. -->
+      <GeneratedResource Include="@(ReferencePath)" Condition="'%(Filename)%(Extension)' == 'x360ce.Plugins.dll'">
+        <EmbeddedName>x360ce.Plugins.dll</EmbeddedName>
+      </GeneratedResource>
+    </ItemGroup>
+    <Error Condition="!Exists('%(GeneratedResource.FullPath)')" Text="Missing build output: %(GeneratedResource.FullPath)$(MissingResourceHint)" />
+    <Copy SourceFiles="@(GeneratedResource)" DestinationFiles="@(GeneratedResource->'$(IntermediateOutputPath)Embedded\%(EmbeddedName)')" />
+    <ItemGroup>
+      <EmbeddedResource Include="@(GeneratedResource->'$(IntermediateOutputPath)Embedded\%(EmbeddedName)')">
+        <LogicalName>$(RootNamespace).Resources.%(GeneratedResource.EmbeddedName)</LogicalName>
+      </EmbeddedResource>
+    </ItemGroup>
+  </Target>
+  <!--
+    The skill in the repository is the one the program installs: its version set, the help and the interface
+    description beside it. Skill directories and installers find it there, so every build writes it again. A file
+    that is already right keeps its time, so the build this starts from its own sources does not start another.
+  -->
+  <Target Name="WriteSkill" AfterTargets="Build" Condition="'$(OS)' == 'Windows_NT'">
+    <Exec Command="&quot;$(TargetPath)&quot; -Skill=&quot;$(MSBuildProjectDirectory)\..\skills&quot;" ContinueOnError="true" />
+  </Target>
+</Project>
