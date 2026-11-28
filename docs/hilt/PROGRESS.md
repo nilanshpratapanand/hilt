@@ -1,6 +1,6 @@
-# Phase 0 execution ledger
+﻿# Phase 0 execution ledger
 
-## 2026-11-27 · Working-tree baseline
+## 2026-11-27 Â· Working-tree baseline
 
 Base commit f3b6ade on main with pre-existing changes across the desktop host, frontend and packaging. Results apply to that working tree. Scope of this checkpoint is the build/test baseline and architecture record. No application changes.
 
@@ -18,7 +18,7 @@ Initial primary references reviewed on 2026-11-27 include the [Vortex repository
 
 Next Phase 0 work in order: capture pinned source revisions and license evidence in the tool comparison, map provider operations and access requirements, verify packaging and measure the isolated desktop runtime using the benchmark protocol. Complete the per-game compatibility matrix and reconcile the findings before opening Phase 1.
 
-## 2026-11-27 · Upstream, compatibility and packaging audit
+## 2026-11-27 Â· Upstream, compatibility and packaging audit
 
 Prior baseline commit: 1839925. Deliverables: UPSTREAM.md and COMPATIBILITY.md. Captured 16 default-branch revisions and queried each pinned revision's license endpoint. Fourteen returned a license file. FrostyToolsuite and the OIV format repository returned HTTP 404 for that endpoint. Distribution rights remain unresolved for those components.
 
@@ -49,7 +49,7 @@ Status against the spec:
 
 Slice: core/src/archive.rs now takes a Limits budget (default 50,000 files, 8 GiB per file, 32 GiB total, depth 40). Bytes are counted as they are written, not from sizes the archive declares. Any failure removes every file and folder that call created. ZIP symlink entries are rejected.
 
-Verification: cargo test -p hilt-core --locked --offline archive exit 0, 7 passed (5 new: entry count, size bomb by per-file and total budget, depth, 7z budget, ZIP symlink). cargo test --workspace --locked --offline -- --skip real_game exit 0: desktop 66 passed 15 ignored, core 76 passed 1 ignored, real-game test filtered out. Code commit c2f9c15.
+Verification: cargo test -p hilt-core --locked --offline archive exit 0, 7 passed (5 new: entry count, size bomb by per-file and total budget, depth, 7z budget, ZIP symlink). cargo test --workspace --locked --offline -- --skip real_game exit 0: desktop 66 passed 15 ignored, core 76 passed 1 ignored, real-game test filtered out. Code change is NOT committed: the whole core/ crate is excluded by .gitignore line 9 ("kept out of this repo (pushed separately or secret)"), so core/src/archive.rs is an uncommitted working-tree edit. The hash c2f9c15 printed earlier was the unrelated previous commit. Needs a decision on where core/ is versioned before further core work can be committed.
 
 Not covered: Windows junction/reparse points on extraction targets, case-colliding entry names, RAR, and a streaming 7z size check before decompression (7z limits are enforced while writing). Default limits are untuned guesses, not measured. No real archive from a provider was tried.
 
