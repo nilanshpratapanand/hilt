@@ -52,7 +52,7 @@ fn oem_name(reg_key: &str) -> Option<String> {
 }
 
 #[cfg(windows)]
-fn read_pads() -> Vec<Pad> {
+pub(crate) fn read_pads() -> Vec<Pad> {
     use std::mem::{size_of, zeroed};
     use windows_sys::Win32::Media::Multimedia::{
         JOYCAPSW, JOYERR_NOERROR, JOYINFOEX, joyGetDevCapsW, joyGetNumDevs, joyGetPosEx,

@@ -11,6 +11,7 @@ import { api, type Art, type CheatRow, type CheatState, type Detected, type Dete
 import { icon, mark, type IconName } from './icons';
 import { mountControllers } from './controllers';
 import { initBigPicture, openBigPicture } from './bigpicture';
+import { initPadNav } from './padnav';
 import { initMarket, installReshade, marketClick, marketHtml } from './looks-market';
 import './cheat-reports.css';
 import './motion.css';
@@ -2108,6 +2109,7 @@ initBigPicture({
   toast,
 });
 void listen('big-picture', () => void openBigPicture());
+initPadNav();
 
 void listen<Parameters<typeof captureDownload>[0]>('download-link', async ({payload}) => {
   captureDownload(payload);

@@ -1,0 +1,19 @@
+/* Focus ring for controller use. It only shows after a pad press and disappears when the mouse moves.
+   !important because several components in styles.css switch their outline off. */
+body.pad-nav :focus {
+  outline: 3px solid var(--accent) !important;
+  outline-offset: 3px !important;
+  border-radius: 10px;
+  transition: outline-offset 0.12s ease;
+}
+body.pad-nav .menu-item:focus {
+  outline-offset: -3px !important;
+  background: var(--panel-3);
+}
+body.pad-nav input:focus,
+body.pad-nav select:focus {
+  outline-offset: 2px !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  body.pad-nav :focus { transition: none; }
+}

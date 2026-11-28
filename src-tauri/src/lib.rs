@@ -5,6 +5,7 @@ mod art;
 mod cheat_reports;
 mod catch;
 mod controllers;
+mod padinput;
 mod cheats;
 mod dl_sources;
 mod hosters;
@@ -57,6 +58,7 @@ pub fn run() {
             app.manage(app::AppState::load(data_dir)?);
             downloads::spawn(app.handle().clone());
             memrun::spawn(app.handle().clone());
+            padinput::spawn(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

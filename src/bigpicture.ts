@@ -2,6 +2,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { api, type Art, type GameView, type Overview } from './api';
 import { controllerStatus, rescanControllers, trackPads, type ControllerState } from './controllers';
 import { icon } from './icons';
+import { onPad, onPadCount, padCount, type PadAction } from './padinput';
 import './bigpicture.css';
 
 /** What Big Picture needs from the rest of the app. */
@@ -25,14 +26,10 @@ let gameId = '';
 let game: GameView | null = null;
 let pads: ControllerState | null = null;
 let lostNames: string[] = [];
-let raf = 0;
 let poll = 0;
 let wasFullscreen = false;
-const heldSince = new Map<string, number>();
-const lastPress = new Map<string, number>();
-let prevButtons: boolean[] = [];
+let unsubPad: (() => void) | null = null;
 let controllerGone = false;
-let browserPads = 0; // pads the web view itself can see (what actually drives navigation)
 
 export function bigPictureOpen(): boolean {
   return !!root;
@@ -55,18 +52,21 @@ export function initBigPicture(d: BigPictureDeps) {
     e.preventDefault();
     press(act);
   });
-  window.addEventListener('gamepaddisconnected', () => {
+  onPadCount((n) => {
     if (!root) return;
-    controllerGone = true;
-    deps.toast('Controller disconnected. Plug it back in, or use the keyboard.', 'warn');
+    const gone = n === 0;
+    if (gone === controllerGone) return;
+    controllerGone = gone;
+    if (gone) deps.toast('Controller disconnected. Plug it back in, or use the keyboard.', 'warn');
+    else deps.toast('Controller connected');
     draw();
   });
-  window.addEventListener('gamepadconnected', () => {
-    if (!root) return;
-    controllerGone = false;
-    deps.toast('Controller connected');
-    draw();
-  });
+}
+
+function onPadAction(a: PadAction) {
+  if (a === 'lb') switchTab(-1);
+  else if (a === 'rb') switchTab(1);
+  else if (a === 'up' || a === 'down' || a === 'left' || a === 'right' || a === 'a' || a === 'b') press(a);
 }
 
 export async function openBigPicture() {
@@ -90,14 +90,16 @@ export async function openBigPicture() {
     }
   });
   draw();
-  loop();
+  controllerGone = false;
+  unsubPad = onPad(onPadAction);
   poll = window.setInterval(() => void refreshPads(), 2500);
   void refreshPads();
 }
 
 export async function closeBigPicture() {
   if (!root) return;
-  cancelAnimationFrame(raf);
+  unsubPad?.();
+  unsubPad = null;
   window.clearInterval(poll);
   root.remove();
   root = null;
@@ -165,7 +167,7 @@ function draw(keep?: string) {
               .join('')
           : '<li class="bp-empty">No controller detected.</li>'
       }</ul>
-      <p class="bp-empty">${browserPads ? `${browserPads} pad${browserPads > 1 ? 's' : ''} reaching Hilt. Press a button on the pad to use it.` : 'No pad is reaching Hilt yet. Press a button on the pad; Windows only shares it with an app after the first press.'}</p>
+      <p class="bp-empty">${padCount() ? `${padCount()} pad${padCount() > 1 ? 's' : ''} reaching Hilt.` : 'No pad is reaching Hilt yet. Plug one in, or rescan.'}</p>
       <div class="bp-actions"><button class="bp-btn" data-bp="rescan">${icon('refresh', 26)}<span>Rescan controllers</span></button></div>`;
   }
   root.innerHTML = `
@@ -339,54 +341,6 @@ async function refreshPads() {
     lostNames = trackPads(pads);
     if (screen === 'controllers') draw();
   } catch { /* keep the last read */ }
-}
-
-// Gamepad API: buttons 0 A, 1 B, 12-15 D-pad, left stick; repeats while held.
-function loop() {
-  raf = requestAnimationFrame(loop);
-  const now = performance.now();
-  // x360ce can expose several virtual pads (Controller 1 idle, Controller 2 real), so read every connected
-  // pad and combine them instead of trusting the first one.
-  const live = Array.from(navigator.getGamepads?.() ?? []).filter((p): p is Gamepad => !!p && p.connected);
-  if (live.length !== browserPads) {
-    browserPads = live.length;
-    if (screen === 'controllers') draw();
-  }
-  if (!live.length) {
-    prevButtons = [];
-    return;
-  }
-  const pad = {
-    buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: live.some((p) => !!p.buttons[i]?.pressed) })),
-    axes: [0, 1].map((i) => live.map((p) => p.axes[i] ?? 0).reduce((a, v) => (Math.abs(v) > Math.abs(a) ? v : a), 0)),
-  };
-  const down = (name: string, isDown: boolean, act: Dir | 'a' | 'b', repeat: boolean) => {
-    if (!isDown) {
-      heldSince.delete(name);
-      return;
-    }
-    const since = heldSince.get(name);
-    if (since === undefined) {
-      heldSince.set(name, now);
-      lastPress.set(name, now);
-      press(act);
-    } else if (repeat && now - since > 380 && now - (lastPress.get(name) ?? 0) > 110) {
-      lastPress.set(name, now);
-      press(act);
-    }
-  };
-  const b = pad.buttons.map((x) => x.pressed);
-  const [lx, ly] = [pad.axes[0] ?? 0, pad.axes[1] ?? 0];
-  down('a', !!b[0], 'a', false);
-  down('b', !!b[1], 'b', false);
-  down('up', !!b[12] || ly < -0.6, 'up', true);
-  down('down', !!b[13] || ly > 0.6, 'down', true);
-  down('left', !!b[14] || lx < -0.6, 'left', true);
-  down('right', !!b[15] || lx > 0.6, 'right', true);
-  // Bumpers switch between Library and Controllers.
-  if (b[4] && !prevButtons[4]) switchTab(-1);
-  if (b[5] && !prevButtons[5]) switchTab(1);
-  prevButtons = b;
 }
 
 function switchTab(step: number) {
