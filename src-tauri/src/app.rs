@@ -564,6 +564,50 @@ fn prune_missing(st: &AppState) -> Res<()> {
     st.save(&s)
 }
 
+/// What startup recovery did for one game.
+#[derive(serde::Serialize)]
+pub struct RecoveryNote {
+    pub game: String,
+    pub mod_id: String,
+    pub restored: usize,
+    pub removed: usize,
+    pub problems: Vec<String>,
+}
+
+/// Undo any install that was cut off (crash, power loss, killed process) before it was saved, and
+/// drop journals of installs that did finish. Runs once at startup; does nothing when all is well.
+#[tauri::command]
+pub async fn recover_installs(st: State<'_, AppState>) -> Res<Vec<RecoveryNote>> {
+    let games = st.settings.lock().unwrap().games.clone();
+    let mut notes = Vec::new();
+    for g in games {
+        if is_running(&g.exe) {
+            continue; // files may be in use; try again next start
+        }
+        let state = DeployState::load(&st.state_path(&g.id)).map_err(err)?;
+        let backups = st.backups(&g.id);
+        let dep = Deployer { game_dir: &g.dir, backup_root: &backups };
+        match dep.recover(&state) {
+            Ok(Some(r)) => notes.push(RecoveryNote {
+                game: g.name.clone(),
+                mod_id: r.mod_id,
+                restored: r.restored,
+                removed: r.removed,
+                problems: r.problems,
+            }),
+            Ok(None) => {}
+            Err(e) => notes.push(RecoveryNote {
+                game: g.name.clone(),
+                mod_id: String::new(),
+                restored: 0,
+                removed: 0,
+                problems: vec![e.to_string()],
+            }),
+        }
+    }
+    Ok(notes)
+}
+
 /// Mods the user turned on. Frameworks Hilt installed (ids starting with `_`) don't count.
 fn user_mods(s: &DeployState) -> usize {
     s.mods.keys().filter(|k| !k.starts_with('_')).count()

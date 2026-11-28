@@ -2110,6 +2110,17 @@ initBigPicture({
 });
 void listen('big-picture', () => void openBigPicture());
 initPadNav(toast);
+// If Hilt was closed or crashed in the middle of an install, put the game folder back now.
+void api
+  .recoverInstalls()
+  .then(async (notes) => {
+    for (const n of notes) {
+      if (n.problems.length) toast(`${n.game}: an interrupted install couldn't be fully undone. ${n.problems[0]}`, 'error');
+      else toast(`${n.game}: an install was cut off last time. Hilt put the original files back.`, 'warn');
+    }
+    if (notes.length) await loadOverview();
+  })
+  .catch(() => {});
 
 void listen<Parameters<typeof captureDownload>[0]>('download-link', async ({payload}) => {
   captureDownload(payload);

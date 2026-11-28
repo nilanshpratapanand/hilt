@@ -71,6 +71,7 @@ pub fn run() {
             overlay::desktop_preview,
             overlay::overlay_save,
             app::overview,
+            app::recover_installs,
             saves::game_saves,
             dl_sources::download_sources,
             dl_sources::open_source_link,

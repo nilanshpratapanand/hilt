@@ -182,6 +182,8 @@ export interface CheatState {
 
 export const api = {
   overview: () => invoke<Overview>('overview'),
+  recoverInstalls: () =>
+    invoke<{ game: string; mod_id: string; restored: number; removed: number; problems: string[] }[]>('recover_installs'),
   selectGame: (id: string | null) => invoke<void>('select_game', { id }),
   detectGames: (rescan = false) => invoke<Detected[]>('detect_games', { rescan }),
   cancelDetect: () => invoke<void>('cancel_detect'),
