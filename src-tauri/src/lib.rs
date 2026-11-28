@@ -1,7 +1,9 @@
 mod app;
+mod mod_feed;
 mod assist_library;
 mod art;
 mod cheat_reports;
+mod catch;
 mod cheats;
 mod dl_sources;
 mod hosters;
@@ -16,14 +18,20 @@ mod identity;
 mod looks_market;
 mod memrun;
 mod parts;
+mod overlay;
 mod rpg_party;
 mod relocate;
 mod sources;
 mod saves;
 mod uninstall;
+mod unlock;
 
 use tauri::Manager;
 
+pub use overlay::standalone as run_overlay;
+pub fn import_source_file(path: &std::path::Path) -> Result<String,String> {
+    dl_sources::import_local_cli(path)
+}
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
@@ -35,7 +43,10 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
+            overlay::resume(app.handle().clone());
             host_browser::init(app.handle());
+            unlock::init(app.handle());
+            catch::init(app.handle());
             let data_dir = app.path().data_dir()?.join("Hilt");
             app.manage(downloads::Downloads::load(data_dir.join("downloads"))?);
             app.manage(dl_sources::Sources::new(data_dir.join("downloads").join("sources")));
@@ -45,6 +56,10 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            overlay::overlay_action,
+            overlay::overlay_status,
+            overlay::desktop_preview,
+            overlay::overlay_save,
             app::overview,
             saves::game_saves,
             dl_sources::download_sources,
@@ -56,9 +71,12 @@ pub fn run() {
             dl_sources::remove_download_source,
             dl_sources::search_downloads,
             dl_sources::browse::browse_download_games,
-            dl_sources::browse::download_game_art_id,
+            dl_sources::browse::download_game_banner,
             dl_sources::probe_mirrors,
             dl_sources::verify_download_host,
+            catch::open_catcher,
+            catch::open_guided_download,
+            catch::read_page_files,
             dl_sources::open_source_directory,
             dl_sources::source_directory_entries,
             downloads::idm_available,
@@ -78,6 +96,9 @@ pub fn run() {
             app::detect_games,
             app::cancel_detect,
             app::add_game,
+            app::identify_game,
+            app::browse_mod_source,
+            mod_feed::game_mod_feed,
             app::remove_game,
             app::game_view,
             app::reshade_state,

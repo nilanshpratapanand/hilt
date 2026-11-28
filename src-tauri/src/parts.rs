@@ -196,6 +196,141 @@ pub fn check_files(files: &[DownloadFile]) -> Result<()> {
     }
 }
 
+/// Every file a download page links to: its split-archive sets and the loose files next to them
+/// (FitGirl's fg-optional / fg-selective .bin files, a setup.exe, ...). Built from the page's
+/// anchors as [href, text] pairs, so links a page only shows after a click are included.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct PageFiles {
+    pub page: String,
+    pub sets: Vec<PageSet>,
+    pub extras: Vec<PageLink>,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct PageSet {
+    pub base: String,
+    pub parts: Vec<PageLink>,
+    pub missing: Option<String>,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct PageLink {
+    pub name: String,
+    pub url: String,
+}
+
+/// The file name of a link: its text if that's a file name, else the URL's last path segment or
+/// its #fragment (FuckingFast links carry the name there).
+fn link_name(url: &Url, text: &str) -> Option<String> {
+    let text = text.trim();
+    // Some pages print the whole link as its text (FitGirl's DataNodes list): name it by the URL.
+    let text = if text.starts_with("http://") || text.starts_with("https://") {
+        hosters::url_name(text).unwrap_or_default()
+    } else {
+        text.to_string()
+    };
+    let text = text.as_str();
+    let from_url = hosters::url_name(url.as_str())
+        .filter(|n| FILE.is_match(n))
+        .or_else(|| url.fragment().and_then(|f| hosters::url_name(&format!("https://x.invalid/{f}"))));
+    [Some(text.to_string()), from_url].into_iter().flatten().find(|n| FILE.is_match(n) && n.len() < 220)
+}
+
+/// When a page lists the same pieces on several hosts, keep the copy Hilt can fetch on its own:
+/// FuckingFast first, DataNodes (a captcha per file) and Gofile (session cookie) last.
+fn host_rank(url: &Url) -> u8 {
+    let h = url.host_str().unwrap_or_default();
+    let is = |d: &str| h == d || h.ends_with(&format!(".{d}"));
+    if is("fuckingfast.co") || is("fuckingfast.net") { 0 }
+    else if is("pixeldrain.com") { 1 }
+    else if is("bzzhr.to") || is("buzzheavier.com") { 2 }
+    else if is("datanodes.to") { 8 }
+    else if is("gofile.io") { 9 }
+    else { 5 }
+}
+
+/// Link folders and the release page itself: they name a file but hand out a captcha or
+/// another page, never the file.
+fn not_a_file_host(url: &Url) -> bool {
+    let h = url.host_str().unwrap_or_default();
+    ["filecrypt.cc", "filecrypt.co", "keeplinks.org", "ouo.io", "fitgirl-repacks.site", "paste.fitgirl-repacks.site"]
+        .iter()
+        .any(|d| h == *d || h.ends_with(&format!(".{d}")))
+}
+
+pub fn page_files(page: &Url, anchors: &[(String, String)]) -> Option<PageFiles> {
+    let mut seen = HashSet::new();
+    let mut names = HashSet::new();
+    let mut links = Vec::new();
+    let mut anchors: Vec<(Url, &str)> = anchors.iter().take(5000)
+        .filter_map(|(href, text)| Some((page.join(href.trim()).ok()?, text.as_str())))
+        .collect();
+    anchors.sort_by_key(|(u, _)| host_rank(u));
+    for (url, text) in anchors {
+        if !matches!(url.scheme(), "http" | "https") || !seen.insert(url.to_string()) {
+            continue;
+        }
+        if not_a_file_host(&url) {
+            continue;
+        }
+        let Some(name) = link_name(&url, text) else { continue };
+        // The same piece on a second host: the better-ranked copy came first, keep that one.
+        if !names.insert(name.to_lowercase()) {
+            continue;
+        }
+        links.push(Link { url: url.to_string(), name: hosters::safe_name(&name) });
+    }
+    let (sets, rest) = group_parts(links);
+    names.clear();
+    let extras: Vec<PageLink> = rest
+        .into_iter()
+        .filter(|l| !l.name.is_empty() && names.insert(l.name.to_lowercase()))
+        .map(|l| PageLink { name: l.name, url: l.url })
+        .collect();
+    // One stray file on a page isn't a download list; a set, or several files, is.
+    if sets.is_empty() && extras.len() < 2 {
+        return None;
+    }
+    let sets = sets
+        .iter()
+        .map(|s| PageSet {
+            base: s.base.clone(),
+            parts: s.parts.iter().map(|l| PageLink { name: l.name.clone(), url: l.url.clone() }).collect(),
+            missing: gap_message(s),
+        })
+        .collect();
+    Some(PageFiles { page: page.to_string(), sets, extras })
+}
+
+static ENTITY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"&(#[0-9]+|#[xX][0-9a-fA-F]+|[a-zA-Z]+);").unwrap());
+
+/// Undo the HTML escapes WordPress puts in link text (FitGirl's `&#8211;` dashes, `&amp;`).
+fn unescape(s: &str) -> String {
+    ENTITY
+        .replace_all(s, |c: &regex::Captures| {
+            let e = &c[1];
+            let ch = if let Some(hex) = e.strip_prefix("#x").or_else(|| e.strip_prefix("#X")) {
+                u32::from_str_radix(hex, 16).ok().and_then(char::from_u32)
+            } else if let Some(dec) = e.strip_prefix('#') {
+                dec.parse().ok().and_then(char::from_u32)
+            } else {
+                match e { "amp" => Some('&'), "lt" => Some('<'), "gt" => Some('>'), "quot" => Some('"'), "apos" => Some('\''), "nbsp" => Some(' '), _ => None }
+            };
+            ch.map(String::from).unwrap_or_else(|| c[0].to_string())
+        })
+        .into_owned()
+}
+
+/// The page's links as [href, text] pairs, the same shape the Hilt window's page scan sends,
+/// read from fetched HTML so a release page can be listed without opening it.
+pub fn anchors(html: &str) -> Vec<(String, String)> {
+    ANCHOR
+        .captures_iter(html)
+        .take(5000)
+        .map(|c| (unescape(c[1].trim()), unescape(TAG.replace_all(&c[2], "").trim())))
+        .collect()
+}
+
 /// One download file per piece, in extraction order.
 #[allow(dead_code)] // used by the host-window capture, which comes next
 pub fn files(set: &PartSet) -> Vec<DownloadFile> {
@@ -227,6 +362,40 @@ mod tests {
         assert_eq!(sets[0].missing, vec![7]);
         assert_eq!(sets[0].parts.len(), 41);
         assert_eq!(gap_message(&sets[0]).as_deref(), Some("Game: piece 7 of 42 isn't on this page."));
+    }
+
+    #[test]
+    fn fitgirl_direct_links() {
+        let page = Url::parse("https://fitgirl-repacks.site/far-cry-3-duology/").unwrap();
+        let mut anchors: Vec<(String, String)> = (1..=8)
+            .map(|n| (format!("https://fuckingfast.co/x{n}#Far_Cry_3_-_Duology_--_fitgirl-repacks.site_--_.part{n}.rar"),
+                      format!("Far_Cry_3_-_Duology_--_fitgirl-repacks.site_--_.part{n}.rar")))
+            .collect();
+        for f in ["fg-optional-bonus-content.bin", "fg-selective-english.bin", "fg-selective-french.bin"] {
+            anchors.push((format!("https://fuckingfast.co/y-{f}#{f}"), f.to_string()));
+        }
+        anchors.push(("/about/".into(), "About".into()));
+        anchors.push(("https://fuckingfast.co/x1#dup".into(), "Far_Cry_3_-_Duology_--_fitgirl-repacks.site_--_.part1.rar".into()));
+        let f = page_files(&page, &anchors).unwrap();
+        assert_eq!(f.sets.len(), 1);
+        assert_eq!(f.sets[0].parts.len(), 8);
+        assert!(f.sets[0].parts[0].name.ends_with(".part1.rar") && f.sets[0].parts[7].name.ends_with(".part8.rar"));
+        assert!(f.sets[0].missing.is_none());
+        assert_eq!(f.extras.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(),
+                   ["fg-optional-bonus-content.bin", "fg-selective-english.bin", "fg-selective-french.bin"]);
+        // Name only in the URL fragment, link text is "Download".
+        let only = page_files(&page, &[("https://fuckingfast.co/a#G.part1.rar".into(), "Download".into()),
+                                       ("https://fuckingfast.co/b#G.part2.rar".into(), "Download".into())]).unwrap();
+        assert_eq!(only.sets[0].parts.len(), 2);
+        assert!(page_files(&page, &[("/a".into(), "Home".into())]).is_none());
+        // Same parts on DataNodes (listed first) and FuckingFast: FuckingFast is kept.
+        let both = page_files(&page, &[
+            ("https://datanodes.to/a/G.part1.rar".into(), "G.part1.rar".into()),
+            ("https://datanodes.to/b/G.part2.rar".into(), "G.part2.rar".into()),
+            ("https://fuckingfast.co/c#G.part1.rar".into(), "G.part1.rar".into()),
+            ("https://fuckingfast.co/d#G.part2.rar".into(), "G.part2.rar".into()),
+        ]).unwrap();
+        assert!(both.sets[0].parts.iter().all(|p| p.url.starts_with("https://fuckingfast.co/")));
     }
 
     #[test]
@@ -310,5 +479,35 @@ mod tests {
 
         let many: Vec<_> = [1, 9].iter().map(|n| file(&format!("Game.part{n}.rar"))).collect();
         assert_eq!(check_files(&many), Err("Game: pieces 2, 3, 4, 5, 6 and 2 more of 9 aren't on this page.".into()));
+    }
+
+    #[test]
+    fn fitgirl_page_html() {
+        let html = r#"
+<li><a href="https://filecrypt.cc/Container/3CE5F56698.html">Game.Update.v1.2-ANOMALY.rar</a></li>
+<div class="su-spoiler-content">
+<a href="https://datanodes.to/aaa/Game_--_fitgirl-repacks.site_--_.part1.rar">https://datanodes.to/aaa/Game_&#8211;_fitgirl-repacks.site_&#8211;_.part1.rar</a>
+<a href="https://datanodes.to/bbb/Game_--_fitgirl-repacks.site_--_.part2.rar">https://datanodes.to/bbb/Game_&#8211;_fitgirl-repacks.site_&#8211;_.part2.rar</a>
+</div><div class="su-spoiler-content">
+<a href="https://fuckingfast.co/x1#Game_--_fitgirl-repacks.site_--_.part1.rar" target="_blank">Game_&#8211;_fitgirl-repacks.site_&#8211;_.part1.rar</a>
+<a href="https://fuckingfast.co/x2#Game_--_fitgirl-repacks.site_--_.part2.rar" target="_blank">Game_&#8211;_fitgirl-repacks.site_&#8211;_.part2.rar</a>
+<a href="https://fuckingfast.co/x3#fg-optional-bonus-soundtracks.bin">fg-optional-bonus-soundtracks.bin</a>
+</div>"#;
+        let page = Url::parse("https://fitgirl-repacks.site/game/").unwrap();
+        let f = page_files(&page, &anchors(html)).unwrap();
+        assert_eq!(f.sets.len(), 1);
+        let parts: Vec<_> = f.sets[0].parts.iter().map(|p| (p.name.as_str(), p.url.as_str())).collect();
+        assert_eq!(parts, [
+            ("Game_–_fitgirl-repacks.site_–_.part1.rar", "https://fuckingfast.co/x1#Game_--_fitgirl-repacks.site_--_.part1.rar"),
+            ("Game_–_fitgirl-repacks.site_–_.part2.rar", "https://fuckingfast.co/x2#Game_--_fitgirl-repacks.site_--_.part2.rar"),
+        ]);
+        assert!(f.sets[0].missing.is_none());
+        let extras: Vec<_> = f.extras.iter().map(|x| x.name.as_str()).collect();
+        assert_eq!(extras, ["fg-optional-bonus-soundtracks.bin"]);
+    }
+
+    #[test]
+    fn unescapes_link_text() {
+        assert_eq!(unescape("A &#8211; B &amp; C &#x2d; &bogus;"), "A – B & C - &bogus;");
     }
 }

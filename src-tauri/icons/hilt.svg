@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="10 13 680 450" width="680" height="450" role="img" aria-labelledby="title">
+  <title id="title">Hilt</title>
+  <defs>
+    <pattern id="stripes" patternUnits="userSpaceOnUse" width="32" height="32">
+      <rect width="32" height="32" fill="#b3ed38"/>
+      <path d="M-1 1 1-1M-1 33 33-1M31 33 33 31" stroke="#badf67" fill="none"/>
+    </pattern>
+  </defs>
+  <rect x="10" y="13" width="680" height="450" fill="url(#stripes)"/>
+  <path fill="#232c1b" d="m462 31 34 23-89 132-34-23z"/>
+  <path fill="#141910" d="m295 101 192 129-12 17-192-129z"/>
+  <path fill="#f2f5dd" d="m351 139 40 27-201 297h-59z"/>
+  <path fill="#515d47" d="m391 166 39 26-183 271h-57z"/>
+  <g fill="#18220e">
+    <path d="M18 319h53v61h58v-61h53v144h-53v-42H71v42H18z"/>
+    <path d="M198 319h53v144h-53zM268 319h53v131h83v13H268zM382 319h162v43h-55v101h-53V362h-54z"/>
+  </g>
+</svg>

@@ -1,6 +1,7 @@
 import '@fontsource-variable/plus-jakarta-sans';
 import './styles.css';
-import { captureDownload, downloadQuery, initDownloads, mountDownloads, refreshDownloads } from './downloads';
+import { invoke } from '@tauri-apps/api/core';
+import { captureDownload, downloadQuery, enterFind, initDownloads, mountDownloads, refreshDownloads } from './downloads';
 import { assistQuery, mountAssist, searchGameAcrossCollections } from './assist-library';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
@@ -11,15 +12,15 @@ import { icon, mark, type IconName } from './icons';
 import { initMarket, installReshade, marketClick, marketHtml } from './looks-market';
 import './cheat-reports.css';
 import './motion.css';
-import { initSfx, play, setMuted, sfxMuted } from './sfx';
+import { initSfx, play, setMuted, sfxMuted, setVolume, sfxVolume, soundNames, type Sfx } from './sfx';
 
 // ---------------- state ----------------
 
-type Page = { kind: 'library' } | { kind: 'assist' } | { kind: 'downloads' } | { kind: 'game'; id: string };
+type Page = { kind: 'overlay' } | { kind: 'library' } | { kind: 'assist' } | { kind: 'downloads' } | { kind: 'game'; id: string };
 
 const S = {
   overview: { games: [], selected: null } as Overview,
-  page: { kind: 'library' } as Page,
+  page: { kind: 'downloads' } as Page,
   history: [] as Page[],
   future: [] as Page[],
   view: null as GameView | null,
@@ -213,9 +214,425 @@ function renderChrome() {
   sfxButton();
 }
 
+type WidgetPrefs = {
+  Background: string;
+  FontFamily: string;
+  FontSize: number;
+  Height: number;
+  CornerRadius: number;
+  DesktopPosition: string;
+  HorizontalMargin: number;
+  HorizontalPadding: number;
+  AccentColor: string;
+  WarningColor: string;
+  CriticalColor: string;
+  FollowWindowsTheme: boolean;
+  PinnedTrayIcons: string[];
+  ClockFormat: string;
+  ClockLocale: string;
+  Cpu: boolean;
+  Memory: boolean;
+  Gpu: boolean;
+  Battery: boolean;
+  Tray: boolean;
+  Workspaces: boolean;
+  WorkspaceNames: string;
+  Media: boolean;
+  MediaWidth: number;
+  InlineStats: boolean;
+  WarningPercent: number;
+  CriticalPercent: number;
+  SampleSeconds: number;
+  Weather: boolean;
+  WeatherCity: string;
+  EstimateWeatherByIP: boolean;
+  Fahrenheit: boolean;
+};
+
+type OverlayStatus = {
+  hidden_metrics: string[]; running: boolean; gaming: boolean;
+  temperatures: boolean; desktop: boolean; layout: string; style: string; hud: boolean; memory_card: boolean; position: string; startup: boolean;
+  widgets: WidgetPrefs;
+};
+
+const DEFAULT_WIDGETS: WidgetPrefs = {
+  Background: '#20252b',
+  FontFamily: 'Consolas',
+  FontSize: 10,
+  Height: 36,
+  CornerRadius: 7,
+  DesktopPosition: 'top',
+  HorizontalMargin: 0,
+  HorizontalPadding: 5,
+  AccentColor: '#91c290',
+  WarningColor: '#F0AD4E',
+  CriticalColor: '#DE676A',
+  FollowWindowsTheme: false,
+  PinnedTrayIcons: [],
+  ClockFormat: 'ddd dd MMM h:mm tt',
+  ClockLocale: 'en-GB',
+  Cpu: true,
+  Memory: true,
+  Gpu: true,
+  Battery: true,
+  Tray: true,
+  Workspaces: true,
+  WorkspaceNames: '1,2,3,4,5,6,7,8,9',
+  Media: true,
+  MediaWidth: 240,
+  InlineStats: false,
+  WarningPercent: 75,
+  CriticalPercent: 90,
+  SampleSeconds: 3,
+  Weather: true,
+  WeatherCity: '',
+  EstimateWeatherByIP: true,
+  Fahrenheit: false,
+};
+
+async function mountOverlay() {
+  const main = $('#main');
+  if (main.querySelector('[data-overlay-page]')) return;
+  main.innerHTML = '<section class="overlay-page" data-overlay-page><h1>Overlay settings</h1><div class="card" data-overlay-body>Loading settings…</div></section>';
+  const body = main.querySelector<HTMLElement>('[data-overlay-body]')!;
+  try {
+    const status = await invoke<OverlayStatus>('overlay_status');
+    const w: WidgetPrefs = { ...DEFAULT_WIDGETS, ...(status.widgets || {}) };
+    const metrics = ["CPU", "GPU", "VRAM", "RAM", "Battery", "Clock"];
+    const describe = (s: OverlayStatus) => s.gaming ? 'Game mode active' :
+      s.running ? (s.desktop ? 'Desktop bar active' : 'Desktop bar disabled') : 'Overlay stopped';
+    const actions: [string, string][] = [
+      ['toggle', status.running ? 'Stop overlay' : 'Start overlay'],
+      ['toggle-visibility', 'Show / hide'],
+      ['preview', 'Preview game HUD'],
+      ['system-stats', 'System stats'],
+      ['script-launcher', 'Script launcher'],
+      ['config-widget', 'Native panel'],
+    ];
+    body.innerHTML = `
+      <div class="overlay-head">
+        <div>
+          <p class="overlay-hint">Toggle the running overlay anytime with <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>H</kbd>.</p>
+          <p class="overlay-status-row">
+            <span class="overlay-badge" role="status" data-overlay-status>${h(describe(status))}</span>
+            <span class="overlay-live" data-overlay-live>Live · Changes apply automatically</span>
+          </p>
+        </div>
+        <button class="pill ghost" type="button" data-reset-overlay>Reset overlay defaults</button>
+      </div>
+      <label class="overlay-setting"><input type="checkbox" name="startup" ${status.startup ? 'checked' : ''}> Start overlay when Hilt opens</label>
+      <div class="overlay-tools">${actions.map(([id, label]) =>
+        `<button class="pill ghost" type="button" data-overlay-tool="${id}">${label}</button>`).join('')}</div>
+      <nav class="overlay-tools overlay-tabs" aria-label="Settings sections">${['Desktop overlay','Game HUD','UI sounds'].map((name,i) => `<button type="button" class="pill ghost" data-settings-view="${i}" aria-pressed="${i === 0}">${name}</button>`).join('')}</nav>
+      <div data-settings-panel="0"><div class="overlay-preview-wrap">
+        <div class="overlay-preview-label" data-preview-caption>Desktop bar layout preview</div>
+        <div class="desktop-stage"><img data-native-bar hidden alt="Live desktop overlay">
+        <div class="overlay-preview-bar" data-overlay-preview></div></div>
+      </div>
+
+
+        <section class="overlay-section">
+          <h2>Desktop bar appearance</h2>
+          <label class="overlay-setting"><span>Desktop bar position</span><select name="desktop-edge"><option value="top">Top of screen</option><option value="bottom" ${w.DesktopPosition === 'bottom' ? 'selected' : ''}>Bottom of screen</option><option value="left" ${w.DesktopPosition === 'left' ? 'selected' : ''}>Left edge (vertical)</option><option value="right" ${w.DesktopPosition === 'right' ? 'selected' : ''}>Right edge (vertical)</option></select></label>
+          <label class="overlay-setting"><input type="checkbox" name="desktop" ${status.desktop ? 'checked' : ''}> Show the desktop bar outside games</label>
+          <label class="overlay-range"><span>Bar size</span><input type="range" name="w-height" min="22" max="60" value="${w.Height}"><output data-out="w-height">${w.Height} px</output></label>
+          <label class="overlay-range"><span>Corner radius</span><input type="range" name="w-radius" min="1" max="25" value="${w.CornerRadius}"><output data-out="w-radius">${w.CornerRadius} px</output></label>
+          <label class="overlay-range"><span>Font size</span><input type="range" name="w-font" min="8" max="16" value="${w.FontSize}"><output data-out="w-font">${w.FontSize} pt</output></label>
+          <label class="overlay-range"><span>Side margin</span><input type="range" name="w-margin" min="0" max="80" value="${w.HorizontalMargin}"><output data-out="w-margin">${w.HorizontalMargin} px</output></label>
+          <div class="overlay-colors">
+            <label class="overlay-color"><span>Bar color</span><input type="color" name="w-bg" value="${h(w.Background)}"><code data-out="w-bg">${h(w.Background)}</code></label>
+            <label class="overlay-color"><span>Accent color</span><input type="color" name="w-accent" value="${h(w.AccentColor)}"><code data-out="w-accent">${h(w.AccentColor)}</code></label>
+          </div>
+          <label class="overlay-setting"><input type="checkbox" name="w-theme" ${w.FollowWindowsTheme ? 'checked' : ''}> Follow Windows light/dark theme</label>
+        </section>
+
+      </div><div data-settings-panel="1" hidden><section class="overlay-section">
+          <h2>Game HUD &amp; behavior</h2>
+          <label class="overlay-setting"><input type="checkbox" name="hud" ${status.hud ? 'checked' : ''}> Show the click-through HUD while gaming</label>
+          <div class="overlay-chips-grid">${metrics.map(name => `<label class="overlay-check-card"><input type="checkbox" name="metric-${name}" ${status.hidden_metrics.includes(name.toLowerCase()) ? '' : 'checked'}>${name}</label>`).join('')}</div>
+          <label class="overlay-setting"><span>Game HUD style</span><select name="style"><option value="pill">Compact pill</option><option value="card" ${status.style === 'card' ? 'selected' : ''}>Large card</option></select></label>
+          <label class="overlay-setting" data-card-only><input type="checkbox" name="memory-card" ${status.memory_card ? 'checked' : ''}> Memory card in game HUD</label>
+          <label class="overlay-setting"><input type="checkbox" name="temperatures" ${status.temperatures ? 'checked' : ''}> Show CPU &amp; GPU temperatures</label>
+          <label class="overlay-setting" data-card-only><span>Card layout</span><select name="layout"><option value="strip">Horizontal strip</option><option value="grid" ${status.layout === 'grid' ? 'selected' : ''}>Two-column cards</option></select></label>
+          <label class="overlay-setting"><span>HUD position</span><select name="position">${['top-left','top-center','top-right','bottom-left','bottom-center','bottom-right'].map(p =>
+            `<option value="${p}" ${p === status.position ? 'selected' : ''}>${p.replace('top-', 'Top ').replace('bottom-', 'Bottom ')}</option>`).join('')}</select></label>
+        </section>
+      </div>
+
+      <section data-settings-panel="0" class="overlay-section">
+        <h2>Desktop bar widgets</h2>
+        <div class="overlay-chips-grid">
+          <label class="overlay-check-card"><input type="checkbox" name="w-media" ${w.Media ? 'checked' : ''}><span><strong>Media &amp; controls</strong><small>Track title + prev / play-pause / next</small></span></label>
+          <label class="overlay-check-card"><input type="checkbox" name="w-cpu" ${w.Cpu ? 'checked' : ''}><span><strong>CPU</strong><small>Processor load meter</small></span></label>
+          <label class="overlay-check-card"><input type="checkbox" name="w-memory" ${w.Memory ? 'checked' : ''}><span><strong>RAM</strong><small>Memory usage meter</small></span></label>
+          <label class="overlay-check-card"><input type="checkbox" name="w-gpu" ${w.Gpu ? 'checked' : ''}><span><strong>GPU</strong><small>Graphics temperature</small></span></label>
+          <label class="overlay-check-card"><input type="checkbox" name="w-battery" ${w.Battery ? 'checked' : ''}><span><strong>Battery</strong><small>Charge percentage</small></span></label>
+          <label class="overlay-check-card"><input type="checkbox" name="w-weather" ${w.Weather ? 'checked' : ''}><span><strong>Weather</strong><small>Local forecast pill</small></span></label>
+          <label class="overlay-check-card"><input type="checkbox" name="w-workspaces" ${w.Workspaces ? 'checked' : ''}><span><strong>Workspaces</strong><small>Active workspace chip</small></span></label>
+          <label class="overlay-check-card"><input type="checkbox" name="w-tray" ${w.Tray ? 'checked' : ''}><span><strong>System tray</strong><small>Tray chevron &amp; pinned icons</small></span></label>
+        </div>
+        <div class="overlay-subgrid">
+          <label class="overlay-setting"><input type="checkbox" name="w-inline" ${w.InlineStats ? 'checked' : ''}> Inline text stats (instead of rings)</label>
+          <label class="overlay-setting"><input type="checkbox" name="w-fahrenheit" ${w.Fahrenheit ? 'checked' : ''}> Weather in °F</label>
+          <label class="overlay-range"><span>Sample interval</span><input type="range" name="w-sample" min="2" max="30" value="${w.SampleSeconds}"><output data-out="w-sample">${w.SampleSeconds} s</output></label>
+          <label class="overlay-range"><span>Media width</span><input type="range" name="w-media-w" min="80" max="400" value="${w.MediaWidth}"><output data-out="w-media-w">${w.MediaWidth} px</output></label>
+          <label class="overlay-setting"><span>Weather city</span><input type="text" class="overlay-text" name="w-city" value="${h(w.WeatherCity)}" placeholder="Auto (Windows location / IP)"></label>
+        </div>
+        <h2>Widget details</h2>
+        <label class="overlay-setting"><span>Pinned tray icons (comma-separated)</span><input class="overlay-text" name="pins" value="${h(w.PinnedTrayIcons.join(', '))}"></label>
+        <label class="overlay-setting"><input type="checkbox" name="estimate" ${w.EstimateWeatherByIP ? 'checked' : ''}> Estimate weather location by IP</label>
+        ${([['HorizontalPadding','Bar padding',1,40],['WarningPercent','Warning threshold (%)',10,99],['CriticalPercent','Critical threshold (%)',10,100]] as const).map(([key,label,min,max]) => `<label class="overlay-range"><span>${label}</span><input type="range" name="${key}" min="${min}" max="${max}" value="${w[key]}"><output data-out="${key}">${w[key]}</output></label>`).join('')}
+        ${(['WarningColor','CriticalColor'] as const).map(key => `<label class="overlay-color"><span>${key === 'WarningColor' ? 'Warning color' : 'Critical color'}</span><input type="color" name="${key}" value="${h(w[key])}"></label>`).join('')}
+        ${[['ClockFormat','Clock format'],['ClockLocale','Clock locale'],['WorkspaceNames','Workspace names'],['FontFamily','Font family']].map(([key,label]) => `<label class="overlay-setting"><span>${label}</span><input class="overlay-text" name="${key}" value="${h(String(w[key as keyof WidgetPrefs]))}"></label>`).join('')}
+      </section>
+      <section data-settings-panel="2" hidden class="overlay-section"><h2>UI sounds</h2>
+      <label class="overlay-setting"><input type="checkbox" name="sound-enabled" ${sfxMuted() ? '' : 'checked'}> Enable interface sounds</label>
+      <label class="overlay-range">Volume<input name="sound-volume" type="range" min="0" max="100" value="${Math.round(sfxVolume()*100)}"><output>${Math.round(sfxVolume()*100)}%</output></label>
+      <div class="overlay-tools">${soundNames().map(name => `<button class="pill ghost" data-audition="${name}">Play ${name}</button>`).join('')}</div></section>`;
+
+    const q = <T extends HTMLElement>(sel: string) => body.querySelector<T>(sel)!;
+    const val = (name: string) => q<HTMLInputElement>(`[name="${name}"]`).value;
+    const chk = (name: string) => q<HTMLInputElement>(`[name="${name}"]`).checked;
+    // Memory card and card layout only apply to the large card style.
+    const syncStyle = () => {
+      const card = q<HTMLSelectElement>('[name=style]').value === 'card';
+      body.querySelectorAll<HTMLElement>('[data-card-only]').forEach(el => { el.hidden = !card; });
+    };
+    q<HTMLSelectElement>('[name=style]').addEventListener('change', syncStyle);
+    syncStyle();
+
+    const readWidgets = (): WidgetPrefs => ({
+      ...w,
+      WarningPercent: Number(val('WarningPercent')), CriticalPercent: Math.max(Number(val('CriticalPercent')), Number(val('WarningPercent'))),
+      HorizontalPadding: Number(val('HorizontalPadding')), EstimateWeatherByIP: chk('estimate'),
+      PinnedTrayIcons: val('pins').split(',').map(s => s.trim()).filter(Boolean), WarningColor: val('WarningColor'), CriticalColor: val('CriticalColor'),
+      ClockFormat: val("ClockFormat"), ClockLocale: val("ClockLocale"), WorkspaceNames: val("WorkspaceNames"), FontFamily: val("FontFamily"),
+      DesktopPosition: val('desktop-edge'),
+      Height: Number(val('w-height')),
+      CornerRadius: Number(val('w-radius')),
+      FontSize: Number(val('w-font')),
+      HorizontalMargin: Number(val('w-margin')),
+      Background: val('w-bg'),
+      AccentColor: val('w-accent'),
+      FollowWindowsTheme: chk('w-theme'),
+      Media: chk('w-media'),
+      MediaWidth: Number(val('w-media-w')),
+      Cpu: chk('w-cpu'),
+      Memory: chk('w-memory'),
+      Gpu: chk('w-gpu'),
+      Battery: chk('w-battery'),
+      Weather: chk('w-weather'),
+      WeatherCity: val('w-city').trim(),
+      Fahrenheit: chk('w-fahrenheit'),
+      Workspaces: chk('w-workspaces'),
+      Tray: chk('w-tray'),
+      InlineStats: chk('w-inline'),
+      SampleSeconds: Number(val('w-sample')),
+    });
+
+    const frame = q<HTMLImageElement>('[data-native-bar]');
+    const stage = q<HTMLElement>('.desktop-stage');
+    const layout = q<HTMLElement>('[data-overlay-preview]');
+    const caption = q<HTMLElement>('[data-preview-caption]');
+    let revision = 0;
+    const renderPreview = () => {
+      revision++;
+      frame.hidden = true;
+      layout.hidden = false;
+      caption.textContent =  'Desktop bar layout preview';
+      const cur = readWidgets();
+      for (const key of ['WarningPercent','CriticalPercent','HorizontalPadding'] as const) q(`[data-out="${key}"]`).textContent = String(cur[key]);
+      q<HTMLInputElement>('[name=CriticalPercent]').value = String(cur.CriticalPercent);
+      q('[data-out="w-height"]').textContent = `${cur.Height} px`;
+      q('[data-out="w-radius"]').textContent = `${cur.CornerRadius} px`;
+      q('[data-out="w-font"]').textContent = `${cur.FontSize} pt`;
+      q('[data-out="w-margin"]').textContent = `${cur.HorizontalMargin} px`;
+      q('[data-out="w-bg"]').textContent = cur.Background;
+      q('[data-out="w-accent"]').textContent = cur.AccentColor;
+      q('[data-out="w-sample"]').textContent = `${cur.SampleSeconds} s`;
+      q('[data-out="w-media-w"]').textContent = `${cur.MediaWidth} px`;
+
+      const bar = q<HTMLElement>('[data-overlay-preview]');
+      stage.style.justifyContent = cur.DesktopPosition === 'bottom' ? 'flex-end' : 'flex-start';
+      const vertical = cur.DesktopPosition === 'left' || cur.DesktopPosition === 'right';
+      stage.dataset.edge = cur.DesktopPosition;
+      stage.style.alignItems = vertical ? (cur.DesktopPosition === 'left' ? 'flex-start' : 'flex-end') : 'stretch';
+      stage.style.paddingBlock = (vertical ? cur.HorizontalMargin : 0) + 'px';
+      stage.style.paddingInline = (vertical ? 0 : cur.HorizontalMargin) + 'px';
+      const lightTheme = cur.FollowWindowsTheme && matchMedia('(prefers-color-scheme: light)').matches;
+      const bg = lightTheme ? '#eceef2' : cur.Background;
+      const light = parseInt(bg.slice(1,3),16)*0.299 + parseInt(bg.slice(3,5),16)*0.587 + parseInt(bg.slice(5,7),16)*0.114 > 145;
+      bar.style.fontFamily = cur.FontFamily;
+      bar.style.paddingInline = cur.HorizontalPadding + "px";
+      bar.style.background = bg;
+      bar.style.color = light ? '#181b20' : '#e6e8eb';
+      bar.style.borderRadius = `${cur.CornerRadius}px`;
+      bar.style.minHeight = `${cur.Height}px`;
+      bar.style.fontSize = cur.FontSize + 'pt';
+      bar.style.opacity = chk('desktop') ? '1' : '0.45';
+
+      const pillStyle = `border-radius:${Math.max(3, cur.CornerRadius - 1)}px;background:${light ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.08)'}`;
+      bar.innerHTML = `
+        <div class="op-group">
+          <span class="op-chip" style="${pillStyle};color:${cur.AccentColor}">⌂</span>
+          ${cur.Workspaces ? `<span class="op-chip" style="${pillStyle}">${h(cur.WorkspaceNames.split(',')[0])}</span>` : ''}
+          ${cur.Media ? `<span class="op-chip op-media" style="${pillStyle};max-width:${cur.MediaWidth + 70}px"><span>Now Playing…</span><span class="op-media-btns"><span class="op-btn">⏮</span><span class="op-btn" style="color:${cur.AccentColor}">⏯</span><span class="op-btn">⏭</span></span></span>` : ''}
+        </div>
+        <div class="op-group">
+          ${cur.Cpu ? `<span class="op-chip" style="${pillStyle}">${cur.InlineStats ? 'CPU 24%' : 'CPU ○'}</span>` : ''}
+          ${cur.Memory ? `<span class="op-chip" style="${pillStyle}">${cur.InlineStats ? 'RAM 48%' : 'RAM ○'}</span>` : ''}
+          ${cur.Gpu ? `<span class="op-chip" style="${pillStyle}">GPU 54°C</span>` : ''}
+          ${cur.Weather ? `<span class="op-chip" style="${pillStyle};color:#ff7f50">☀ ${cur.Fahrenheit ? '72°F' : '22°C'}</span>` : ''}
+          ${cur.Battery ? `<span class="op-chip" style="${pillStyle}">79%</span>` : ''}
+          ${cur.Tray ? `<span class="op-chip" style="${pillStyle}">⌃</span>` : ''}
+          <span class="op-clock">${h(new Date().toLocaleTimeString(undefined, {hour:"numeric",minute:"2-digit"}))}</span>
+        </div>`;
+    };
+
+    renderPreview();
+
+    let saveTimer: number | undefined;
+    const liveEl = q<HTMLElement>('[data-overlay-live]');
+    const statusEl = q<HTMLElement>('[data-overlay-status]');
+
+    let saving = false;
+    let queued = false;
+    const pollPreview = async () => {
+      if (!body.isConnected) return;
+      const requested = revision;
+      if (!document.hidden && !stage.closest('[hidden]') && !saving && !saveTimer) {
+        const image = await invoke<string | null>('desktop_preview').catch(() => null);
+        if (body.isConnected && requested === revision && !saving && !saveTimer) {
+          if (image) frame.src = image;
+          frame.hidden = !image;
+          layout.hidden = !!image;
+          caption.textContent = image ? 'Live desktop bar preview' : 'Desktop bar layout preview';
+        }
+      }
+      if (body.isConnected) window.setTimeout(pollPreview, 1000);
+    };
+    void pollPreview();
+
+    const applyLive = async () => {
+      saveTimer = undefined;
+      if (saving) { queued = true; return; }
+      saving = true;
+      liveEl.textContent = 'Applying…';
+      liveEl.dataset.state = 'saving';
+      try {
+        const nextWidgets = readWidgets();
+        await invoke('overlay_save', {
+          hiddenMetrics: metrics.filter(name => !chk('metric-' + name)).map(name => name.toLowerCase()),
+          hud: chk('hud'),
+          temperatures: chk('temperatures'),
+          desktop: chk('desktop'),
+          layout: q<HTMLSelectElement>('[name=layout]').value,
+          style: q<HTMLSelectElement>('[name=style]').value,
+          memoryCard: chk('memory-card'),
+          position: q<HTMLSelectElement>('[name=position]').value,
+          startup: chk('startup'),
+          widgets: nextWidgets,
+        });
+        Object.assign(w, nextWidgets);
+        const current = await invoke<OverlayStatus>('overlay_status');
+        statusEl.textContent = describe(current);
+        liveEl.textContent = current.running ? 'Live · Applied to overlay' : 'Saved · Start overlay to preview on screen';
+        liveEl.dataset.state = 'ok';
+      } catch (e) {
+        liveEl.textContent = errText(e);
+        liveEl.dataset.state = 'err';
+      } finally {
+        saving = false;
+        if (queued) { queued = false; void applyLive(); }
+      }
+    };
+
+    const scheduleSave = (delayMs: number) => {
+      renderPreview();
+      if (saveTimer) window.clearTimeout(saveTimer);
+      saveTimer = window.setTimeout(() => { void applyLive(); }, delayMs);
+    };
+
+    body.querySelectorAll<HTMLButtonElement>('[data-settings-view]').forEach(button => button.onclick = () => {
+      body.querySelectorAll<HTMLElement>('[data-settings-panel]').forEach(panel => panel.hidden = panel.dataset.settingsPanel !== button.dataset.settingsView);
+      body.querySelectorAll('[data-settings-view]').forEach(tab => tab.setAttribute('aria-pressed', String(tab === button)));
+    });
+    q('[name=sound-enabled]').onchange = () => {
+      setMuted(!chk('sound-enabled'));
+      sfxButton();
+    };
+    q('[name=sound-volume]').oninput = () => {
+      setVolume(Number(val('sound-volume')) / 100);
+      q('[data-settings-panel="2"] output').textContent = val('sound-volume') + '%';
+    };
+    body.querySelectorAll<HTMLButtonElement>('[data-audition]').forEach(button => button.onclick = () => play(button.dataset.audition as Sfx));
+    body.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input:not([name^=sound-]), select').forEach(el => {
+      const isContinuous = el.type === 'range' || el.type === 'color' || el.type === 'text';
+      el.addEventListener('input', () => {
+        if (el.name === 'w-bg') q<HTMLInputElement>('[name=w-theme]').checked = false;
+        scheduleSave(isContinuous ? 140 : 0);
+      });
+      if (!isContinuous) el.addEventListener('change', () => scheduleSave(0));
+    });
+
+    q('[data-reset-overlay]').addEventListener('click', () => {
+      Object.assign(w, DEFAULT_WIDGETS);
+      q<HTMLSelectElement>('[name=desktop-edge]').value = w.DesktopPosition;
+      for (const key of ['ClockFormat','ClockLocale','WorkspaceNames','FontFamily','WarningColor','CriticalColor'] as const) q<HTMLInputElement>(`[name="${key}"]`).value = w[key];
+      for (const key of ['WarningPercent','CriticalPercent','HorizontalPadding'] as const) q<HTMLInputElement>(`[name="${key}"]`).value = String(w[key]);
+      q<HTMLInputElement>('[name=pins]').value = w.PinnedTrayIcons.join(', ');
+      q<HTMLInputElement>('[name=estimate]').checked = w.EstimateWeatherByIP;
+      for (const key of [...metrics.map(name => 'metric-' + name),'desktop','hud','startup','temperatures','memory-card']) q<HTMLInputElement>(`[name="${key}"]`).checked = true;
+      q<HTMLSelectElement>('[name=position]').value = 'top-right';
+      q<HTMLSelectElement>('[name=layout]').value = 'strip';
+      q<HTMLSelectElement>('[name=style]').value = 'pill';
+      syncStyle();
+      q<HTMLInputElement>('[name="w-height"]').value = String(w.Height);
+      q<HTMLInputElement>('[name="w-radius"]').value = String(w.CornerRadius);
+      q<HTMLInputElement>('[name="w-font"]').value = String(w.FontSize);
+      q<HTMLInputElement>('[name="w-margin"]').value = String(w.HorizontalMargin);
+      q<HTMLInputElement>('[name="w-bg"]').value = w.Background;
+      q<HTMLInputElement>('[name="w-accent"]').value = w.AccentColor;
+      q<HTMLInputElement>('[name="w-theme"]').checked = w.FollowWindowsTheme;
+      q<HTMLInputElement>('[name="w-media"]').checked = w.Media;
+      q<HTMLInputElement>('[name="w-media-w"]').value = String(w.MediaWidth);
+      q<HTMLInputElement>('[name="w-cpu"]').checked = w.Cpu;
+      q<HTMLInputElement>('[name="w-memory"]').checked = w.Memory;
+      q<HTMLInputElement>('[name="w-gpu"]').checked = w.Gpu;
+      q<HTMLInputElement>('[name="w-battery"]').checked = w.Battery;
+      q<HTMLInputElement>('[name="w-weather"]').checked = w.Weather;
+      q<HTMLInputElement>('[name="w-city"]').value = w.WeatherCity;
+      q<HTMLInputElement>('[name="w-fahrenheit"]').checked = w.Fahrenheit;
+      q<HTMLInputElement>('[name="w-workspaces"]').checked = w.Workspaces;
+      q<HTMLInputElement>('[name="w-tray"]').checked = w.Tray;
+      q<HTMLInputElement>('[name="w-inline"]').checked = w.InlineStats;
+      q<HTMLInputElement>('[name="w-sample"]').value = String(w.SampleSeconds);
+      scheduleSave(0);
+    });
+
+    const buttons = Array.from(body.querySelectorAll<HTMLButtonElement>('[data-overlay-tool]'));
+    for (const button of buttons) button.addEventListener('click', async () => {
+      const previous = buttons.map(b => b.disabled);
+      buttons.forEach(b => b.disabled = true);
+      statusEl.textContent = button.dataset.overlayTool === 'preview' ? 'Showing the game HUD for 4s…' : 'Updating overlay…';
+      try {
+        const action = button.dataset.overlayTool === 'toggle' ? (status.running ? 'stop' : 'start') : button.dataset.overlayTool;
+        await invoke('overlay_action', { action });
+        const current = await invoke<OverlayStatus>('overlay_status');
+        statusEl.textContent = describe(current);
+        status.running = current.running;
+        buttons[0].textContent = current.running ? 'Stop overlay' : 'Start overlay';
+      } catch (e) { statusEl.textContent = errText(e); }
+      finally { buttons.forEach((b, i) => b.disabled = previous[i]); }
+    });
+  } catch (e) { body.textContent = errText(e); }
+}
+
 function sfxButton() {
   const b = $('[data-sfx]');
   b.innerHTML = icon(sfxMuted() ? 'mute' : 'volume', 18);
+  const enabled = document.querySelector<HTMLInputElement>('[name=sound-enabled]');
+  if (enabled) enabled.checked = !sfxMuted();
   b.title = sfxMuted() ? 'Sounds off' : 'Sounds on';
   b.setAttribute('aria-pressed', String(!sfxMuted()));
 }
@@ -255,8 +672,9 @@ function renderSidebar() {
         : ''
     }
     <nav class="side-nav">
-      <button class="side-link ${S.page.kind === 'library' ? 'active' : ''}" data-action="home">${icon('library', 21)}<span>Library</span></button>
+      <button class="side-link ${S.page.kind === 'library' ? 'active' : ''}" data-action="library">${icon('library', 21)}<span>Library</span></button>
       <button class="side-link ${S.page.kind === 'downloads' ? 'active' : ''}" data-action="downloads">${icon('download', 21)}<span>Downloads</span></button>
+      <button class="side-link ${S.page.kind === 'overlay' ? 'active' : ''}" data-action="overlay">${icon('layers', 21)}<span>Overlay settings</span></button>
       <button class="side-link ${S.page.kind === 'assist' ? 'active' : ''}" data-action="assist-library">${icon('zap', 21)}<span>Cheat library</span></button>
       <button class="side-link" data-action="add-game">${icon('plus', 21)}<span>Add game</span></button>
     </nav>
@@ -415,6 +833,35 @@ function modRow(m: ModView) {
   </div>`;
 }
 
+type OnlineMod = { name: string; author: string; image: string; url: string };
+type ModFeed = { cards?: OnlineMod[]; error?: string };
+const modFeeds = new Map<string, ModFeed>();
+const modSources = new Map<string, string>();
+const modFeedKey = (game: GameView, source: string) => JSON.stringify([game.id, game.name, source]);
+
+function renderModFeed(game: GameView) {
+  const source = modSources.get(game.id) ?? 'nexus';
+  const key = modFeedKey(game, source);
+  if (!modFeeds.has(key) && source !== 'gtagarage') {
+    modFeeds.set(key, {});
+    void invoke<OnlineMod[]>('game_mod_feed', { id: game.id, source })
+      .then(cards => modFeeds.set(key, { cards }))
+      .catch(error => modFeeds.set(key, { error: errText(error) }))
+      .finally(() => { if (S.page.kind === 'game' && S.page.id === game.id && S.tab === 'mods') render(); });
+  }
+  const feed = modFeeds.get(key);
+  const query = S.search.trim().toLowerCase();
+  const cards = feed?.cards?.filter(card => card.name.toLowerCase().includes(query));
+  const message = source === 'gtagarage' ? 'Browse GTAGarage by game and category.' : feed?.error
+    ? 'The mod library could not be loaded.' : !cards ? 'Loading mods…' : query ? 'No matching mods in this list.' : 'No matching mods found for this game.';
+  return `<section class="card mod-feed"><div class="mod-feed-heading"><h2>Discover mods</h2>
+    <button class="pill ghost sm" data-action="browse-mod-source" data-source="${h(source)}">Browse library ${icon('external',14)}</button></div>
+    <div class="overlay-tools">${game.mod_sources.map(item => `<button class="pill ${item.key === source ? 'white' : 'ghost'} sm" aria-pressed="${item.key === source}" data-action="mod-feed-source" data-source="${h(item.key)}">${h(item.label)}</button>`).join('')}</div>
+    ${cards?.length ? `<div class="mod-feed-grid">${cards.map(card => `<button class="mod-feed-card" data-action="browse-mod-source" data-source="${h(source)}" data-link="${h(card.url)}">
+      ${card.image ? `<img src="${h(card.image)}" loading="lazy" alt="">` : ''}<strong>${h(card.name)}</strong>${card.author ? `<small>${h(card.author)}</small>` : ''}</button>`).join('')}</div>`
+      : `<p role="status">${message} ${feed?.error ? '<button class="pill ghost sm" data-action="mod-feed-retry">Retry</button>' : ''}</p>`}</section>`;
+}
+
 function renderGame() {
   const v = S.view;
   if (!v) return `<section class="page"><div class="loading">${icon('spinner', 28, 'spin')}</div></section>`;
@@ -484,7 +931,7 @@ function renderGame() {
           ? renderLooks(S.looks)
           : S.tab === 'cheats'
             ? S.cheats?.supported ? `<div id="cheat-panel">${renderCheats(S.cheats)}</div>` : noCheats()
-            : fluffyBanner + sections + empty
+            : renderModFeed(v) + fluffyBanner + sections + empty
       }</div>
       <div class="col-side">${S.tab === 'looks' ? looksCard(S.looks) : ''}${statusCard(v)}${S.tab === 'cheats' && S.cheats?.supported ? cheatInfoCard(S.cheats) : S.tab === 'mods' ? detailCard(sel) : ''}</div>
     </div>
@@ -954,11 +1401,12 @@ function render() {
   renderSidebar();
   if (S.page.kind === 'assist') mountAssist();
   else if (S.page.kind === 'downloads') mountDownloads();
+  else if (S.page.kind === 'overlay') void mountOverlay();
   else $('#main').innerHTML = S.page.kind === 'library' ? renderLibrary() : renderGame();
   const search = $<HTMLInputElement>('#search');
-  search.disabled = false;
+  search.disabled = S.page.kind === 'overlay';
   search.value = S.page.kind === 'library' ? S.libraryQuery : S.page.kind === 'downloads' ? downloadQuery() : S.page.kind === 'assist' ? assistQuery() : S.search;
-  search.placeholder = S.page.kind === 'downloads' ? 'Search your sources' : S.page.kind === 'assist' ? 'Search games and cheat names' : S.page.kind === 'game' ? (S.tab === 'cheats' ? 'Search cheats' : S.tab === 'looks' ? 'Search presets' : 'Search mods') : 'Search library';
+  search.placeholder = S.page.kind === 'overlay' ? 'Overlay settings' : S.page.kind === 'downloads' ? 'Search your sources' : S.page.kind === 'assist' ? 'Search games and cheat names' : S.page.kind === 'game' ? (S.tab === 'cheats' ? 'Search cheats' : S.tab === 'looks' ? 'Search presets' : 'Search mods') : 'Search library';
   updateArrows();
 }
 
@@ -1231,6 +1679,14 @@ function gameMenu(anchor: HTMLElement) {
   if (S.page.kind !== 'game') return;
   const id = S.page.id;
   showMenu(anchor, [
+    { label: 'Automatically identify game', icon: 'search', run: async () => {
+      try {
+        const title = await invoke<string>('identify_game', { id });
+        delete S.art[id];
+        await refresh();
+        toast(`Identified as ${title}`);
+      } catch (e) { toast(errText(e), 'error'); }
+    } },
     { label: 'Open game folder', icon: 'folderOpen', run: () => api.openGameFolder(id).catch((e) => toast(errText(e), 'error')) },
     { label: 'Save backups…', icon: 'archive', run: () => saveBackups(id) },
     { label: 'Import a mod folder…', icon: 'folderPlus', run: () => importFolder() },
@@ -1277,17 +1733,17 @@ async function uninstallGame(id: string) {
   const p = info.plan;
   const body =
     p.kind === 'steam'
-      ? `<p>${h(info.name)} was installed by Steam, so Steam removes it. Steam will ask you to confirm.</p>`
+      ? `<p>${h(info.name)} was installed by Steam, so Steam removes it. Steam will ask you to confirm. If files remain afterward, choose Uninstall game again to review and permanently delete the folder.</p>`
       : p.kind === 'uninstaller'
-        ? `<p>${h(info.name)} has its own uninstaller. Hilt starts it and removes the game from the library when it's done.</p><p class="mono">${h(p.exe)}</p>`
-        : `<p>This folder goes to the Recycle Bin${p.bytes ? ` (${sizeText(p.bytes)})` : ''}${p.download ? ', including the files Hilt downloaded' : ''}. Saves kept in Documents or AppData aren't touched.</p><p class="mono">${h(p.path)}</p>`;
+        ? `<p>${h(info.name)} has its own uninstaller. After it succeeds, Hilt permanently deletes the following folder and everything left inside it, bypassing the Recycle Bin.</p><p class="mono">${h(p.path)}</p>`
+        : `<p>Hilt permanently deletes this folder${p.bytes ? ` (${sizeText(p.bytes)})` : ''}${p.download ? ', including the files Hilt downloaded' : ''}. This bypasses the Recycle Bin. Saves kept in Documents or AppData aren't touched.</p><p class="mono">${h(p.path)}</p>`;
   const r = await modal(`Uninstall ${info.name}?`, body, [
     { label: 'Cancel', value: 'cancel' },
     { label: p.kind === 'steam' ? 'Open Steam' : 'Uninstall', value: 'ok', style: 'danger' },
   ]);
   if (!r || r.value !== 'ok') return;
   try {
-    toast(p.kind === 'folder' ? 'Moving to the Recycle Bin…' : 'Starting the uninstaller…');
+    toast(p.kind === 'folder' ? 'Permanently deleting the game folder…' : 'Starting the uninstaller…');
     const msg = await api.uninstallGame(id);
     toast(msg);
     await loadOverview();
@@ -1381,6 +1837,7 @@ document.addEventListener('click', async (e) => {
     return;
   }
 
+  if (t.closest('[data-overlay]')) return go({ kind: 'overlay' });
   if (t.closest('[data-sfx]')) {
     setMuted(!sfxMuted());
     sfxButton();
@@ -1401,10 +1858,13 @@ document.addEventListener('click', async (e) => {
   if (!el) return;
   const a = el.dataset.action;
   switch (a) {
-    case 'home':
+    case 'library':
       return go({ kind: 'library' });
+    case 'home':
     case 'downloads':
+      enterFind();
       return go({ kind: 'downloads' });
+    case 'overlay': return go({ kind: 'overlay' });
     case 'library-filter':
       S.libraryFilter=el.dataset.id??'all';return render();
     case 'assist-library':
@@ -1444,6 +1904,15 @@ document.addEventListener('click', async (e) => {
       if (typeof res === 'string') await addGameFromExe(res);
       return;
     }
+    case 'mod-feed-source':
+      if (S.view) modSources.set(S.view.id, el.dataset.source!);
+      return render();
+    case 'mod-feed-retry':
+      if (S.view) modFeeds.delete(modFeedKey(S.view, modSources.get(S.view.id) ?? 'nexus'));
+      return render();
+    case 'browse-mod-source':
+      if (S.view) await invoke('browse_mod_source', { id: S.view.id, source: el.dataset.source, link: el.dataset.link ?? null }).catch(e => toast(errText(e), 'error'));
+      return;
     case 'install':
       return installFlow();
     case 'import-fluffy':
@@ -1634,15 +2103,8 @@ void listen<Parameters<typeof captureDownload>[0]>('download-link', async ({payl
   } catch (e) {
     toast(errText(e), 'error');
   }
-  const sel = S.overview.selected;
-  if (sel && S.overview.games.some((g) => g.id === sel)) {
-    S.page = { kind: 'game', id: sel };
-    render();
-    await loadGame(sel);
-  } else {
-    render();
-    if (!S.overview.games.length) await detect();
-  }
+  render();
+  if (!S.overview.games.length) void detect();
   // Fetch artwork for the library cards in the background.
   for (const g of S.overview.games) {
     if (!S.art[g.id]) {

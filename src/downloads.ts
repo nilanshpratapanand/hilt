@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
 import { open } from '@tauri-apps/plugin-dialog';
 import { icon } from './icons';
 import './downloads.css';
@@ -54,9 +55,26 @@ let query = '';
 let queueQuery = '';
 let searchSeq = 0;
 let searching = false;
+let sourcesReady = false;
+let browseLoaded = false;
+export function enterFind() { view = 'find'; }
 let open_: number | null = null; // expanded result
 const probes = new Map<number, Probes | 'loading' | string>();
 const busy = new Set<string>();
+// Files the user clicked in Hilt's browser window. Split-archive parts wait here until the set
+// is queued as one download; anything else is queued the moment it's caught.
+type Caught = { url: string; name: string; referer: string | null; error: string | null };
+let caughtParts: Caught[] = [];
+// A download page opened in Hilt's window listed a game's files: its split sets and loose extras.
+type PageLink = { name: string; url: string };
+type PageFiles = { page: string; sets: { base: string; parts: PageLink[]; missing: string | null }[]; extras: PageLink[] };
+let pageFiles: PageFiles | null = null;
+const pageExtras = new Set<string>();
+// Repack extras: optional content and other languages stay off unless picked; English is on.
+const extraOnByDefault = (name: string) => !/optional|selective/i.test(name) || /selective-english/i.test(name);
+const PART_NAME = /\.part\d+\.rar$|\.(?:7z|zip|rar)\.\d{3}$|\.r\d{2,3}$|\.z\d{2,3}$/i;
+const releaseName = (file: string) => file.replace(/(?:\.part\d+)?\.(?:7z|zip|rar|torrent|exe|iso|bin)(?:\.\d+)?$/i, '').replace(/[._-]+/g, ' ').trim() || 'Download';
+const hostOf = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return 'Browser'; } };
 const updates = new Map<string, boolean>();
 const history = new Map<string, number[]>(); // bytes/s, one sample per second
 const peaks = new Map<string, number>();
@@ -66,6 +84,8 @@ let selectedId = '';
 let idm = false;
 let engine: Engine = (localStorage.getItem('hilt.dl.engine') as Engine) === 'idm' ? 'idm' : 'hilt';
 let destination: string | null = localStorage.getItem('hilt.dl.folder');
+// Guided: the game's installer opens with its options and progress. Silent: it runs unattended.
+let installMode: 'guided' | 'silent' = localStorage.getItem('hilt.dl.install') === 'silent' ? 'silent' : 'guided';
 let pasted = '';
 let addMsg = '';
 let failedSources: [string, string][] = [];
@@ -133,6 +153,14 @@ function engineSwitch() {
   </div>`;
 }
 
+function installSwitch() {
+  const b = (m: typeof installMode, label: string, tip: string) =>
+    `<button role="radio" aria-checked="${installMode === m}" class="${installMode === m ? 'on' : ''}" data-dl="install-mode" data-mode="${m}" title="${tip}">${label}</button>`;
+  return `<div class="dl-engine" role="radiogroup" aria-label="Install">
+    <span>Install</span>${b('guided', 'Guided', "The game's installer opens with its options and progress")}${b('silent', 'Silent', 'The installer runs unattended in the background')}
+  </div>`;
+}
+
 function folderButton() {
   const label = destination ? destination.split(/[\\/]/).filter(Boolean).slice(-2).join(' › ') : 'Downloads › Hilt';
   return `<button class="dl-folder" data-dl="folder-pick" title="${esc(destination ?? 'Downloads\\Hilt')}">${icon('drive', 15)}<span>${esc(label)}</span></button>`;
@@ -174,65 +202,109 @@ function mirrorPanel(i: number) {
   return `<section class="dl-choices" aria-label="Choose a download">
     ${options.map((m, k) => {
       const p = measured && typeof measured !== 'string' ? measured.probes[k] : undefined;
-      const issue = manualErrors.get(m) ?? p?.error;
+      const issue = manualErrors.get(m) ?? (isReleasePage(m) ? undefined : p?.error);
       const verify = issue && (m.host === 'DataNodes' || m.host.startsWith('FuckingFast'));
       const pending = busy.has('manual-' + i + '-' + k);
       return `<article class="dl-choice"><div><strong>${esc(m.provider)}</strong><span class="dl-choice-host">${kindIcon(m.kind)}${esc(m.host)}</span>
         <small>${esc(m.release)}${m.size ? ` · ${esc(m.size)}` : ''}${m.uris.length > 1 ? ` · ${m.uris.length} parts` : ''}</small>
-        ${issue ? `<small class="dl-err">${esc(issue)}</small>` : ''}</div>
+        ${issue ? `<small class="dl-err">${esc(issue)}</small>` : isReleasePage(m) ? '<small>Download all reads the page and fetches every part from FuckingFast, one after another.</small>' : ''}</div>
         ${p?.speed ? `<span>${bytes(p.speed)}/s</span>` : ''}
-        <button class="pill ghost sm" data-dl="${verify ? 'verify-mirror' : 'manual'}" data-index="${i}" data-option="${k}"
-          ${pending || (engine === 'idm' && m.kind === 'torrent') || m.kind === 'unsupported' ? 'disabled' : ''}>
-          ${pending ? 'Checking…' : verify ? 'Verify in Hilt' : m.kind === 'unsupported' ? 'Host session required' : 'Download'}</button></article>`;
+        <span class="dl-hit-actions">${(issue || m.kind === 'unsupported') && m.kind !== 'torrent' ? `<button class="pill ghost sm" data-dl="catch-mirror" data-index="${i}" data-option="${k}" title="Opens the host page in Hilt. Click its download button and Hilt takes the file.">${icon('external', 14)}Open page</button>` : ''}
+        ${isReleasePage(m) ? `<button class="pill primary sm" data-dl="page-auto" data-index="${i}" data-option="${k}" ${pending ? 'disabled' : ''}
+          title="Reads the page and downloads every part, one after another.">${pending ? 'Reading page…' : 'Download all'}</button>` : ''}
+        ${m.kind === 'unsupported' ? '' : `<button class="pill ghost sm" data-dl="${verify ? 'verify-mirror' : 'manual'}" data-index="${i}" data-option="${k}"
+          ${pending || (engine === 'idm' && m.kind === 'torrent') ? 'disabled' : ''}>
+          ${pending ? 'Checking…' : verify ? 'Verify in Hilt' : 'Download'}</button>`}</span></article>`;
     }).join('')}
   </section>`;
 }
 
+
 let spotlight = 0;
 let recent = false;
-let visibleGames = 18;
-const artIds = new Map<string, number | null>();
+let shelfSource: string | null = null;
+let shelfOffset = 0;
+let shelfTotal = 0;
+type Shelf = { total: number; offset: number; games: Hit[] };
+const banners = new Map<string, string>();
+const artQueue = new Map<string, number | null>();
+const loadingArt = new Set<string>();
+const retryArt = new Map<string, number>();
+const failedArt = new Set<string>();
 const imageUrl = (id: number, hero: boolean) => `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${id}/${hero ? 'library_hero.jpg' : 'header.jpg'}`;
 
 function gameImage(h: Hit, hero: boolean) {
-  const id = h.app_id ?? artIds.get(h.title);
-  return `<span class="dl-art" data-art-title="${esc(h.title)}" data-wide="${hero}">${id ? `<img src="${imageUrl(id, hero)}" decoding="async" loading="${hero ? 'eager' : 'lazy'}" alt="">` : ''}</span>`;
+  const guess = h.app_id ? imageUrl(h.app_id, hero) : '';
+  const url = guess && !failedArt.has(guess) ? guess : banners.get(h.title);
+  return `<span class="dl-art" data-art-title="${esc(h.title)}" data-app="${h.app_id ?? ''}">${url ? `<img src="${esc(url)}" decoding="async" loading="${hero ? 'eager' : 'lazy'}" alt="">` : ''}</span>`;
 }
 
 let artworkObserver: IntersectionObserver | undefined;
-const waitingArt = new Set<string>();
 let activeArt = 0;
 function observeArtwork() {
   artworkObserver?.disconnect();
   artworkObserver = new IntersectionObserver(entries => {
     for (const e of entries) {
       if (!e.isIntersecting) continue;
-      artworkObserver?.unobserve(e.target);
-      const title = (e.target as HTMLElement).dataset.artTitle!;
-      if (!artIds.has(title)) waitingArt.add(title);
+      const el = e.target as HTMLElement;
+      artworkObserver?.unobserve(el);
+      const title = el.dataset.artTitle!;
+      if (!loadingArt.has(title) && (retryArt.get(title) ?? 0) <= Date.now())
+        artQueue.set(title, Number(el.dataset.app) || null);
     }
     pumpArt();
-  });
+  }, {rootMargin: '220px'});
   document.querySelectorAll('.dl-art:empty').forEach(el => artworkObserver!.observe(el));
 }
+document.addEventListener('error', event => {
+  const img = event.target;
+  if (!(img instanceof HTMLImageElement) || !img.parentElement?.matches('.dl-art')) return;
+  const el = img.parentElement;
+  const title = el.dataset.artTitle!;
+  failedArt.add(img.src);
+  if (img.src === banners.get(title)) retryArt.set(title, Date.now() + 60000);
+  img.remove();
+  artworkObserver?.observe(el);
+}, true);
 function pumpArt() {
-  while (activeArt < 3 && waitingArt.size) {
-    const title = waitingArt.values().next().value!;
-    waitingArt.delete(title);
-    if (artIds.has(title)) continue;
-    artIds.set(title, null);
+  while (activeArt < 3 && artQueue.size) {
+    const [title, appId] = artQueue.entries().next().value!;
+    artQueue.delete(title);
+    loadingArt.add(title);
     activeArt++;
-    void invoke<number | null>('download_game_art_id', { title }).then(id => {
-      artIds.set(title, id);
-      if (id) document.querySelectorAll<HTMLElement>('.dl-art').forEach(el => {
-        if (el.dataset.artTitle !== title || el.querySelector('img')) return;
+    void invoke<string | null>('download_game_banner', { title, appId }).then(url => {
+      if (!url) { retryArt.set(title, Date.now() + 60000); return; }
+      banners.set(title, url);
+      document.querySelectorAll<HTMLElement>('.dl-art:empty').forEach(el => {
+        if (el.dataset.artTitle !== title) return;
         const img = document.createElement('img');
         img.alt = '';
-        img.src = imageUrl(id, el.dataset.wide === 'true');
+        img.src = url;
         el.append(img);
       });
-    }).catch(() => {}).finally(() => { activeArt--; pumpArt(); });
+    }).catch(() => { retryArt.set(title, Date.now() + 30000); }).finally(() => {
+      loadingArt.delete(title); activeArt--; pumpArt();
+    });
   }
+}
+
+const fetchMessages = new Map<string, string>();
+
+function fetching(title: string, message: string) {
+  fetchMessages.set(title, message);
+  if (view === 'find') redrawResults();
+}
+
+function cardDownloadSize(game: Hit) {
+  const sizes = game.mirrors.flatMap(({ size }) => {
+    const match = size?.trim().match(/^(\d+(?:\.\d+)?)\s*([kmgt]?)(i?)b$/i);
+    if (!match || Number(match[1]) <= 0) return [];
+    const power = ['', 'k', 'm', 'g', 't'].indexOf(match[2].toLowerCase());
+    return [{ bytes: Number(match[1]) * (match[3] ? 1024 : 1000) ** power, label: size!.trim() }];
+  }).sort((a, b) => a.bytes - b.bytes);
+  if (!sizes.length) return 'Download size unavailable';
+  const first = sizes[0], last = sizes[sizes.length - 1];
+  return first.bytes === last.bytes ? `Download · ${first.label}` : `Download · ${first.label}–${last.label}`;
 }
 
 function shelf() {
@@ -243,38 +315,148 @@ function shelf() {
   return `<section class="dl-feature">
     ${gameImage(game, true)}
     <div class="dl-feature-copy"><div class="dl-provider-tags">${tags(game)}</div><h2>${esc(game.title)}</h2>
-    <div class="dl-feature-actions"><button class="pill primary" data-dl="quick" data-index="${i}" ${busy.has('quick-' + i) ? 'disabled' : ''}>${icon('download',17)}${busy.has('quick-' + i) ? 'Comparing speeds…' : 'Auto download'}</button>
-    <button class="pill ghost" data-dl="mirrors" data-index="${i}" aria-expanded="${open_ === i}">${icon('gauge',16)}Choose source</button></div></div></section>
+    <div class="dl-card-size">${esc(cardDownloadSize(game))}</div>
+    <div class="dl-feature-actions"><button class="pill primary" data-dl="quick" data-index="${i}" ${busy.has('quick-' + i) ? 'disabled' : ''}>${icon('download',17)}${busy.has('quick-' + i) ? 'Fetching…' : 'Auto download'}</button>
+    <button class="pill ghost" data-dl="mirrors" data-index="${i}" aria-expanded="${open_ === i}">${icon('gauge',16)}Choose source</button></div>
+    <div role="status" class="dl-meta">${esc(fetchMessages.get(game.title) ?? '')}</div></div></section>
     ${open_ === i ? mirrorPanel(i) : ''}
     <div class="dl-shelf-tools"><div><button data-dl="sort" data-sort="featured" aria-pressed="${!recent}">Featured</button><button data-dl="sort" data-sort="recent" aria-pressed="${recent}">Recently added</button></div>
     <button data-dl="surprise">${icon('zap',14)} Surprise me</button></div>
-    <div class="dl-card-grid">${hits.slice(0,visibleGames).map((h,k) => `<button class="dl-game-card" data-dl="spotlight" data-index="${k}" aria-pressed="${k === i}">
-    ${gameImage(h,false)}<span class="dl-card-copy"><strong>${esc(h.title)}</strong><span class="dl-provider-tags">${tags(h)}</span></span></button>`).join('')}</div>
-    ${hits.length > visibleGames ? '<button class="pill ghost dl-more" data-dl="more">Show more games</button>' : ''}`;
+    <div class="dl-card-grid">${hits.map((h,k) => `<button class="dl-game-card" data-dl="spotlight" data-index="${k}" aria-pressed="${k === i}">
+    ${gameImage(h,false)}<span class="dl-card-copy"><strong>${esc(h.title)}</strong><span class="dl-card-size">${esc(cardDownloadSize(h))}</span><span class="dl-provider-tags">${tags(h)}</span></span></button>`).join('')}</div>
+    <nav class="dl-shelf-tools" aria-label="Catalog pages">
+      <button data-dl="previous" ${shelfOffset === 0 || searching ? 'disabled' : ''}>Previous</button>
+      <span class="dl-meta">${(shelfOffset + 1).toLocaleString()}–${(shelfOffset + hits.length).toLocaleString()} of ${shelfTotal.toLocaleString()} games</span>
+      <button data-dl="next" ${shelfOffset + hits.length >= shelfTotal || searching ? 'disabled' : ''}>Next</button></nav>`;
+}
+
+function pageTray() {
+  if (!pageFiles) return '';
+  const f = pageFiles;
+  const extras = f.extras.length ? `<div class="dl-extras">${f.extras.map(x => `<label><input type="checkbox" data-dl="page-extra" data-name="${esc(x.name)}" ${pageExtras.has(x.name) ? 'checked' : ''}>${esc(x.name)}</label>`).join('')}</div>` : '';
+  const sets = f.sets.map((s, k) => `<div class="dl-hit-main"><div class="dl-hit-text"><strong>${esc(releaseName(s.parts[0]?.name ?? s.base))}</strong>
+    <span class="dl-meta">${s.parts.length} part${s.parts.length > 1 ? 's' : ''} · ${esc(hostOf(s.parts[0]?.url ?? f.page))}${pageExtras.size ? ` · +${pageExtras.size} extra file${pageExtras.size > 1 ? 's' : ''}` : ''}</span>
+    ${s.missing ? `<small class="dl-err">${esc(s.missing)}</small>` : ''}</div>
+    <div class="dl-hit-actions"><button class="pill primary sm" data-dl="page-queue" data-index="${k}" ${s.missing || busy.has('page') ? 'disabled' : ''}>${busy.has('page') ? icon('spinner', 15, 'spin') : icon('download', 15)}Download all</button></div></div>`).join('');
+  const loose = f.sets.length ? '' : `<div class="dl-hit-main"><div class="dl-hit-text"><strong>${f.extras.length} files on ${esc(hostOf(f.page))}</strong><span class="dl-meta">Pick the ones you want.</span></div>
+    <div class="dl-hit-actions"><button class="pill primary sm" data-dl="page-queue" data-index="-1" ${!pageExtras.size || busy.has('page') ? 'disabled' : ''}>${icon('download', 15)}Download selected</button></div></div>`;
+  return `<article class="dl-hit open dl-page-files">${sets}${loose}${extras}
+    <div class="dl-extras-foot"><span class="dl-meta">Found on ${esc(hostOf(f.page))}. Hilt fetches each part's page in turn.</span><button class="pill ghost sm" data-dl="page-clear">Dismiss</button></div></article>`;
+}
+
+function onPageFiles(f: PageFiles) {
+  const same = pageFiles?.page === f.page;
+  pageFiles = f;
+  if (!same) {
+    pageExtras.clear();
+    for (const x of f.extras) if (extraOnByDefault(x.name)) pageExtras.add(x.name);
+  }
+  const parts = f.sets.reduce((n, s) => n + s.parts.length, 0);
+  if (!same) notify(parts ? `Found ${parts} parts${f.extras.length ? ` and ${f.extras.length} extra files` : ''} on the page. Download them from Hilt's Downloads tab.` : `Found ${f.extras.length} files on the page.`);
+  view = 'find';
+  if (document.querySelector('.dl-page')) mountDownloads();
+}
+
+async function queuePage(k: number, title?: string) {
+  const f = pageFiles;
+  if (!f) return;
+  const set = f.sets[k];
+  const extras = f.extras.filter(x => pageExtras.has(x.name));
+  const files = [...(set?.parts ?? []), ...extras].map(x => ({ name: x.name, urls: [x.url], referer: f.page }));
+  if (!files.length) return;
+  const name = title ?? releaseName(set?.parts[0]?.name ?? extras[0].name);
+  await enqueue(name, { host: hostOf(files[0].urls[0]), kind: 'direct', speed: null, size: null, error: null, files });
+  notify(`Downloading ${name}: ${files.length} file${files.length > 1 ? 's' : ''}.`);
+  pageFiles = null;
+}
+
+// FitGirl posts list every part as a plain link, so Hilt can read them without a window.
+// AnkerGames pages hide the file behind a button and countdown: those stay on Open page.
+const isReleasePage = (m: Mirror) => m.kind === 'unsupported' && m.uris.some(u => /^https?:\/\/(?:www\.)?fitgirl-repacks\.site\//i.test(u));
+const OPTIONAL_SET = /^fg-(?:optional|selective)/i;
+
+/** Read a release page (FitGirl's post) in the background and queue its main part set plus the
+ * extra files that are on by default. Parts download one after another in a single job. */
+async function autoPage(m: Mirror, title: string) {
+  let f: PageFiles | null = null;
+  let last = '';
+  for (const u of m.uris.filter(u => /^https?:/i.test(u))) {
+    try {
+      f = await invoke<PageFiles | null>('read_page_files', { page: u });
+      if (f) break;
+    } catch (e) { last = error(e); }
+  }
+  if (!f) throw new Error(last || "The page doesn't list files Hilt can fetch. Use Open page.");
+  pageFiles = f;
+  pageExtras.clear();
+  for (const x of f.extras) if (extraOnByDefault(x.name)) pageExtras.add(x.name);
+  const k = f.sets.findIndex(s => !OPTIONAL_SET.test(s.base) || /selective-english/i.test(s.base));
+  const set = f.sets[k];
+  if (!set) throw new Error('No part set on the page. Pick files below.');
+  if (set.missing) throw new Error(set.missing);
+  const optional = f.sets.filter(s => s !== set).length + f.extras.length - pageExtras.size;
+  await queuePage(k, title);
+  if (optional > 0) notify(`Downloading ${title}: ${set.parts.length + pageExtras.size} files. Skipped ${optional} optional download${optional > 1 ? 's' : ''}.`);
+}
+
+function caughtTray() {
+  if (!caughtParts.length) return '';
+  const n = caughtParts.length;
+  return `<article class="dl-hit open"><div class="dl-hit-main"><div class="dl-hit-text">
+    <strong>${n} part${n > 1 ? 's' : ''} of ${esc(releaseName(caughtParts[0].name))} caught</strong>
+    <span class="dl-meta">${caughtParts.map(c => esc(c.name)).join(' · ')}. Click the remaining parts in the Hilt window, then download the set.</span></div>
+    <div class="dl-hit-actions"><button class="pill ghost sm" data-dl="caught-clear">Clear</button>
+    <button class="pill primary sm" data-dl="caught-queue" ${busy.has('caught') ? 'disabled' : ''}>${busy.has('caught') ? icon('spinner', 15, 'spin') : icon('download', 15)}Download set</button></div></div></article>`;
+}
+
+async function queueCaught(files: Caught[]) {
+  const name = releaseName(files[0].name);
+  await enqueue(name, { host: hostOf(files[0].url), kind: 'direct', speed: null, size: null, error: null,
+    files: files.map(f => ({ name: f.name, urls: [f.url], referer: f.referer })) });
+  notify(files.length > 1 ? `Downloading ${files.length} parts of ${name}.` : `Caught ${files[0].name}. Downloading in Hilt.`);
+}
+
+async function onCaught(c: Caught) {
+  if (c.error) return notify(c.error, 'error');
+  if (PART_NAME.test(c.name)) {
+    if (!caughtParts.some(p => p.name.toLowerCase() === c.name.toLowerCase())) caughtParts.push(c);
+    caughtParts.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+    notify(`Caught ${c.name}.`);
+    if (view === 'find') redrawResults();
+    return;
+  }
+  try { await queueCaught([c]); } catch (e) { notify(error(e), 'error'); }
 }
 
 function findView() {
+  if (!sourcesReady) return '<div class="dl-skeleton" aria-label="Loading sources"><div></div></div>';
   if (!sources.length) return welcome();
   const link = isLink(query);
   let body = '';
   if (link) {
     body = `<article class="dl-hit"><div class="dl-hit-main"><div class="dl-hit-text"><strong>${esc(fileName(query) || 'Link')}</strong>
       <span class="dl-meta">Direct link</span></div><div class="dl-hit-actions">
+      <button class="pill ghost sm" data-dl="catch-link" title="Opens the page in Hilt. Click its download button and Hilt takes the file.">${icon('external', 15)}Open page</button>
       <button class="pill primary sm" data-dl="link-now" ${busy.has('link') ? 'disabled' : ''}>${busy.has('link') ? icon('spinner', 15, 'spin') : icon('download', 15)}Download link</button></div></div></article>`;
   } else if (searching && !hits.length) {
     body = `<div class="dl-skeleton">${'<div></div>'.repeat(6)}</div>`;
   } else if (!hits.length) {
-    body = `<div class="dl-none">${query ? `Nothing called “${esc(query)}” in your ${sources.length} source${sources.length > 1 ? 's' : ''}.` : 'No downloads in your sources yet.'}</div>`;
+    body = `<div class="dl-none">${query ? `No games match “${esc(query)}”.` : 'No games available.'}</div>`;
   } else {
     body = shelf();
   }
   return `<div class="dl-find">
+    ${pageTray()}
+    ${caughtTray()}
     <div class="dl-searchbar">${icon('search', 18)}
       <input id="dl-q" type="search" autocomplete="off" spellcheck="false" placeholder="Search ${sources.reduce((n, s) => n + s.count, 0).toLocaleString()} downloads, or paste a link" value="${esc(query)}">
       ${searching ? icon('spinner', 16, 'spin') : ''}
     </div>
-    <div class="dl-find-bar">${engineSwitch()}${folderButton()}</div>
-    <div id="dl-results" class="dl-results">${body}</div>
+    <div class="dl-find-bar">${engineSwitch()}${installSwitch()}${folderButton()}</div>
+    <div id="dl-results" class="dl-results">${link ? '' : `<div class="dl-shelf-tools" role="group" aria-label="Catalog source"><div>
+      <button data-dl="filter-source" aria-pressed="${shelfSource === null}">All sources</button>
+      ${sources.map(s => `<button data-dl="filter-source" data-url="${esc(s.url)}" aria-pressed="${s.url === shelfSource}">${esc(s.name)}</button>`).join('')}
+      </div></div>`}${body}</div>
   </div>`;
 }
 
@@ -319,7 +501,7 @@ function jobRow(j: Job) {
         ${j.stage === 'ready' ? `<button class="pill ghost sm" data-dl="link" data-id="${esc(j.id)}">Choose game .exe</button>` : ''}
         ${j.game ? `<button class="pill ghost sm" data-action="open-game" data-id="${esc(j.game)}">Open game</button>` : ''}
         ${act('folder', 'Open folder', 'folderOpen')}
-        ${['queued', 'paused', 'failed', 'ready', 'complete'].includes(j.stage) ? act('forget', 'Clear from list', 'x') : ''}
+        ${['ready', 'complete'].includes(j.stage) ? act('forget', 'Clear from list', 'x') : ['queued', 'paused', 'failed'].includes(j.stage) ? act('forget', 'Cancel and delete downloaded parts', 'x') : ''}
       </div>
     </div>
     ${moving ? `<div class="dl-track ${p.total ? '' : 'indef'} ${waiting(j) ? 'stalled' : ''}"><i style="width:${pct}%"></i></div>` : ''}
@@ -419,7 +601,7 @@ function graph(samples: number[]) {
 }
 
 function hero() {
-  const j = jobs.find((x) => ['downloading', 'preparing', 'extracting', 'importing', 'queued'].includes(x.stage));
+  const j = jobs.find(x => x.stage === 'downloading') ?? jobs.find(x => ['preparing','extracting','importing','moving'].includes(x.stage)) ?? jobs.find(x => x.stage === 'queued');
   if (!j) return '';
   const p = j.progress;
   const h = history.get(j.id) ?? [];
@@ -475,6 +657,7 @@ export function mountDownloads() {
   const caret = (document.activeElement as HTMLInputElement | null)?.selectionStart ?? null;
   main().innerHTML = page();
   shownView = view;
+  if (view === 'find' && sources.length && !browseLoaded && !searching && !isLink(query)) void search();
   observeArtwork();
   if (focus) {
     const el = document.getElementById(focus) as HTMLInputElement | null;
@@ -486,7 +669,7 @@ export function mountDownloads() {
 }
 function redrawResults() {
   const el = document.getElementById('dl-results');
-  if (!el) return mountDownloads();
+  if (!el) { if (document.querySelector('.dl-page') && view === 'find') mountDownloads(); return; }
   const tmp = document.createElement('div');
   tmp.innerHTML = findView();
   const fresh = tmp.querySelector('#dl-results');
@@ -524,23 +707,32 @@ export function downloadQuery(value?: string) {
 let timer = 0;
 function scheduleSearch() {
   clearTimeout(timer);
-  timer = window.setTimeout(search, 180);
+  ++searchSeq;
+  searching = true;
+  hits = [];
+  redrawResults();
+  timer = window.setTimeout(() => void search(), 180);
 }
-async function search() {
+async function search(offset = 0) {
+  clearTimeout(timer);
+  const seq = ++searchSeq;
   if (isLink(query)) {
+    searching = false;
     redrawResults();
     return;
   }
-  const seq = ++searchSeq;
+  browseLoaded = true;
   searching = true;
+  hits = [];
   redrawResults();
   try {
-    const next = await invoke<Hit[]>('browse_download_games', { query, recent });
+    const next = await invoke<Shelf>('browse_download_games', { query, recent, provider: shelfSource, offset });
     if (seq !== searchSeq) return;
-    hits = next;
+    hits = next.games;
     spotlight = 0;
-    visibleGames = 18;
-    waitingArt.clear();
+    shelfOffset = next.offset;
+    shelfTotal = next.total;
+    artQueue.clear();
     open_ = null;
     probes.clear();
   } catch (e) {
@@ -598,6 +790,9 @@ export function captureDownload(link: { url: string }) {
 // ---------- actions ----------
 async function loadSources() {
   sources = await invoke<Source[]>('download_sources');
+  if (!sources.some(s => s.url === shelfSource)) shelfSource = null;
+  sourcesReady = true;
+  browseLoaded = false;
 }
 
 async function recoverBrowserSources(report: AddReport) {
@@ -694,6 +889,7 @@ async function enqueue(name: string, p: Probe, mirror?: Mirror) {
     packages: [{ source: mirror ? `${mirror.provider} · ${p.host}` : p.host, files: p.files }],
     destination,
     engine,
+    silent: installMode === 'silent',
   });
   play('start');
   await refreshDownloads();
@@ -703,20 +899,36 @@ async function quick(i: number) {
   const key = 'quick-' + i;
   if (busy.has(key)) return;
   busy.add(key);
-  redrawResults();
+  const game = hits[i];
+  const status = (message: string) => fetching(game.title, message);
+  status('Checking the source for a download page…');
   try {
+    if (await invoke<boolean>('open_guided_download', {title: game.title, urls: game.mirrors.flatMap(m => m.uris)})) {
+      return;
+    }
+    status(`Checking ${game.mirrors.length} mirrors for available files and download speeds…`);
     const r = await probe(i);
     if (!r) throw new Error(String(probes.get(i)));
     const k = pickFor(r);
+    const page = hits[i].mirrors.find(isReleasePage);
+    if (k === null && page) {
+      status('Reading the release page and checking archive parts…');
+      await autoPage(page, game.title);
+      status('Files added to the download queue.');
+      return;
+    }
     if (k === null) {
       open_ = i;
       throw new Error('No mirror could be queued. See the status for each source.');
     }
     const p = r.probes[k];
-    await enqueue(hits[i].mirrors[k].release, p, hits[i].mirrors[k]);
+    status(`Found ${p.files.length} files on ${p.host}. Adding them to the queue…`);
+    await enqueue(game.mirrors[k].release, p, game.mirrors[k]);
+    status(`Queued files from ${p.host}. See Downloads for transfer progress.`);
     const usable = r.probes.filter((x) => !x.error).length;
     notify(`Downloading from ${p.host}${p.speed ? ` at ${bytes(p.speed)}/s` : ''}${usable > 1 ? `, the fastest of ${usable} mirrors` : ''}.`);
   } catch (e) {
+    status(error(e));
     notify(error(e), 'error');
   } finally {
     busy.delete(key);
@@ -749,7 +961,7 @@ async function downloadLink() {
 export function initDownloads(n: (msg: string, kind?: 'ok' | 'error') => void, libraryChanged: () => Promise<void>) {
   notify = n;
   changed = libraryChanged;
-  void loadSources().catch(() => {});
+  void loadSources().then(() => { if (document.querySelector('.dl-page')) mountDownloads(); }).catch(e => { sourcesReady = true; notify(error(e), 'error'); });
   void invoke<boolean>('idm_available').then((v) => {
     idm = v;
     if (!idm && engine === 'idm') engine = 'hilt';
@@ -757,6 +969,10 @@ export function initDownloads(n: (msg: string, kind?: 'ok' | 'error') => void, l
   setInterval(() => {
     if (!document.hidden) void refreshDownloads();
   }, 1000);
+  void listen<[string, string]>('auto-fetch-status', ({ payload: [title, message] }) => fetching(title, message));
+  void listen<Caught>('download-caught', ({ payload }) => void onCaught(payload));
+  void listen<PageFiles>('download-page-files', ({ payload }) => onPageFiles(payload));
+  void listen<string>('download-notice', ({ payload }) => notify(payload));
 
   document.addEventListener('input', (e) => {
     const el = e.target as HTMLElement;
@@ -837,6 +1053,10 @@ export function initDownloads(n: (msg: string, kind?: 'ok' | 'error') => void, l
           if (paths?.length) await addSources('', paths);
           return;
         }
+        case 'install-mode':
+          installMode = btn.dataset.mode === 'silent' ? 'silent' : 'guided';
+          localStorage.setItem('hilt.dl.install', installMode);
+          return mountDownloads();
         case 'engine':
           engine = btn.dataset.engine as Engine;
           localStorage.setItem('hilt.dl.engine', engine);
@@ -868,9 +1088,13 @@ export function initDownloads(n: (msg: string, kind?: 'ok' | 'error') => void, l
         case 'sort':
           recent = btn.dataset.sort === 'recent';
           return search();
-        case 'more':
-          visibleGames += 18;
-          return redrawResults();
+        case 'filter-source':
+          shelfSource = btn.dataset.url || null;
+          return search();
+        case 'previous':
+          return search(Math.max(0, shelfOffset - 18));
+        case 'next':
+          return search(shelfOffset + hits.length);
         case 'quick':
           return quick(i);
         case 'manual':
@@ -894,8 +1118,68 @@ export function initDownloads(n: (msg: string, kind?: 'ok' | 'error') => void, l
           finally { busy.delete(key); redrawResults(); }
           return;
         }
+        case 'page-auto': {
+          const k = Number(btn.dataset.option);
+          const mirror = hits[i]?.mirrors[k];
+          if (!mirror) return;
+          const key = 'manual-' + i + '-' + k;
+          if (busy.has(key)) return;
+          busy.add(key);
+          redrawResults();
+          try {
+            await autoPage(mirror, hits[i].title);
+            open_ = null;
+          } catch (e) { manualErrors.set(mirror, error(e)); }
+          finally { busy.delete(key); redrawResults(); }
+          return;
+        }
         case 'link-now':
           return downloadLink();
+        case 'catch-link':
+          return void (await invoke('open_catcher', { urls: [query.trim()] }));
+        case 'catch-mirror': {
+          const mirror = hits[i]?.mirrors[Number(btn.dataset.option)];
+          if (!mirror) return;
+          await invoke('open_catcher', { urls: mirror.uris });
+          if (mirror.uris.length > 1) notify(`Click download on each of the ${mirror.uris.length} pages. Hilt opens the next one after each catch.`);
+          return;
+        }
+        case 'page-extra': {
+          const name = btn.dataset.name!;
+          if ((btn as HTMLInputElement).checked) pageExtras.add(name); else pageExtras.delete(name);
+          return redrawResults();
+        }
+        case 'page-clear':
+          pageFiles = null;
+          return redrawResults();
+        case 'page-queue': {
+          if (busy.has('page')) return;
+          busy.add('page');
+          redrawResults();
+          try {
+            await queuePage(Number(btn.dataset.index));
+          } finally {
+            busy.delete('page');
+            redrawResults();
+          }
+          return;
+        }
+        case 'caught-clear':
+          caughtParts = [];
+          return redrawResults();
+        case 'caught-queue': {
+          if (busy.has('caught')) return;
+          busy.add('caught');
+          redrawResults();
+          try {
+            await queueCaught(caughtParts);
+            caughtParts = [];
+          } finally {
+            busy.delete('caught');
+            redrawResults();
+          }
+          return;
+        }
         case 'source-remove':
           await invoke('remove_download_source', { url: btn.dataset.url });
           await loadSources();

@@ -1,0 +1,18 @@
+# Game mode settings for Hilt. Saved changes apply automatically.
+#
+# Any borderless-fullscreen app in front counts as a game automatically.
+# Add exe names here for games that run windowed or tiled by GlazeWM.
+game: re3.exe
+game: re4.exe
+
+# Fullscreen apps that should hide the bar but not show the stats pill
+# (browsers, video players and so on are already covered).
+# quiet: someapp.exe
+
+# on | off  - the click-through stats pill shown while gaming
+hud: on
+# top-right | top-left | top-center
+hud-position: top-right
+
+# on = act as if a game is running (for testing). Leave off.
+force: off

@@ -24,6 +24,7 @@ use tauri::{Manager, State, Url};
 
 #[path = "dl_browse.rs"]
 pub mod browse;
+#[path = "source_pack.rs"] pub(crate) mod pack;
 
 const MAX_FEED: u64 = 256 * 1024 * 1024;
 
@@ -38,6 +39,45 @@ pub struct Entry {
     pub file_size: Option<String>,
     #[serde(default, rename = "uploadDate")]
     pub upload_date: Option<String>,
+    /// The release's page, when the source names it (FitGirl feeds: `repackLinkSource`;
+    /// AnkerGames: a link in `descriptionHtml`). Folded into `uris` by `tidy`, never stored.
+    #[serde(default, rename = "repackLinkSource", skip_serializing)]
+    page: Option<String>,
+    #[serde(default, rename = "descriptionHtml", skip_serializing)]
+    description_html: Option<String>,
+}
+
+/// Hosts that serve web pages about a download rather than the file: torrent index pages and
+/// paste sites (FitGirl's pastes are encrypted in the browser).
+const NOT_FILES: &[&str] = &["1337x.to", "1337x.st", "1337x.gd", "tapochek.net", "rutor.info", "rutor.is", "rutor.org",
+    "pastefg.hermietkreeft.site", "paste.fitgirl-repacks.site", "privatebin.net"];
+
+/// Make a feed entry downloadable as Hilt sees it: drop links that never lead to a file, add the
+/// release page (opened in Hilt's window, which reads every direct link on it), and leave out a
+/// FitGirl release's magnets: its page has the direct links.
+fn tidy(mut e: Entry) -> Entry {
+    let page = e.page.take().or_else(|| {
+        let html = e.description_html.as_deref()?;
+        let (_, rest) = html.split_once("href=\"")?;
+        rest.split_once('"').map(|(href, _)| href.to_string())
+    });
+    e.description_html = None;
+    let page = page.filter(|p| Url::parse(p).is_ok_and(|u| matches!(u.scheme(), "https" | "http") && u.host().is_some()));
+    let fitgirl = page.as_deref().is_some_and(|p| p.contains("fitgirl-repacks.site"));
+    let keep = |u: &String| {
+        if u.starts_with("magnet:") { return !fitgirl; }
+        let host = Url::parse(u).ok().and_then(|u| u.host_str().map(str::to_ascii_lowercase)).unwrap_or_default();
+        !NOT_FILES.iter().any(|h| host == *h || host.ends_with(&format!(".{h}")))
+    };
+    e.uris.retain(keep);
+    for g in &mut e.uri_groups {
+        g.retain(keep);
+    }
+    e.uri_groups.retain(|g| !g.is_empty());
+    if let Some(p) = page && !e.uris.contains(&p) {
+        e.uris.push(p);
+    }
+    e
 }
 
 #[derive(Deserialize)]
@@ -138,6 +178,17 @@ impl Sources {
         fs::create_dir_all(&self.dir).map_err(err)?;
         paths::write_atomic(&self.dir.join(file_key(url)), &serde_json::to_vec(entries).map_err(err)?).map_err(err)
     }
+    pub(crate) fn remove_source(&self, url: &str) -> Result<()> {
+        self.with(|list| {
+            let _lock = self.lock_index()?;
+            let mut metas = self.metas()?;
+            metas.retain(|m| m.url != url);
+            self.persist(&metas)?;
+            list.retain(|s| s.meta.url != url);
+            let _ = fs::remove_file(self.dir.join(file_key(url)));
+            Ok(())
+        })
+    }
 }
 
 /// Every http(s) link in pasted text (one per line, or separated by spaces/commas).
@@ -171,6 +222,7 @@ pub fn parse(bytes: &[u8]) -> Result<(Option<String>, Vec<Entry>)> {
     let entries: Vec<Entry> = feed
         .downloads
         .into_iter()
+        .map(tidy)
         .filter(|e| !e.title.trim().is_empty() && (e.uris.iter().any(|u| !u.is_empty()) || e.uri_groups.iter().any(|g| !g.is_empty())))
         .collect();
     if entries.is_empty() {
@@ -183,6 +235,7 @@ fn fetch(url: &str) -> Result<(Option<String>, Vec<Entry>)> {
     let parsed = Url::parse(url).map_err(err)?;
     if parsed.scheme() == "file" {
         let path = parsed.to_file_path().map_err(|_| "Invalid source file path.")?;
+        if let Some(result) = pack::load(&path) { return result; }
         return read_feed(fs::File::open(path).map_err(err)?);
     }
     let agent: ureq::Agent = ureq::Agent::config_builder()
@@ -219,6 +272,24 @@ pub struct AddReport {
 }
 
 fn add_many(st: &Sources, urls: Vec<String>, replace: bool) -> AddReport {
+    // A local pack may name older, shorter copies of its catalogue that it supersedes. Drop
+    // those first: otherwise a search shows a stale AnkerGames/FitGirl list next to the full
+    // one, and the game the user is looking for can appear to be missing.
+    let current: Vec<Source> = st.with(|l| l.iter().map(|s| s.meta.clone()).collect());
+    let mut superseded: Vec<String> = Vec::new();
+    for url in &urls {
+        if let Some(aliases) = pack::replaces(url) {
+            for meta in &current {
+                if meta.url != *url && aliases.iter().any(|a| meta.url.contains(a.as_str())) {
+                    superseded.push(meta.url.clone());
+                }
+            }
+        }
+    }
+    superseded.sort();
+    superseded.dedup();
+    for url in superseded { let _ = st.remove_source(&url); }
+
     let existing: HashSet<String> = st.with(|l| l.iter().map(|s| s.meta.url.clone()).collect());
     let todo: Vec<String> = urls.into_iter().filter(|u| replace || !existing.contains(u)).collect();
     let mut report = AddReport { added: Vec::new(), failed: Vec::new() };
@@ -289,15 +360,7 @@ pub async fn refresh_download_sources(app: tauri::AppHandle) -> Result<AddReport
 
 #[tauri::command]
 pub fn remove_download_source(st: State<'_, Sources>, url: String) -> Result<()> {
-    st.with(|l| {
-        let _lock = st.lock_index()?;
-        let mut metas = st.metas()?;
-        metas.retain(|m| m.url != url);
-        st.persist(&metas)?;
-        l.retain(|s| s.meta.url != url);
-        let _ = fs::remove_file(st.dir.join(file_key(&url)));
-        Ok(())
-    })
+    st.remove_source(&url)
 }
 
 #[derive(Serialize, Clone)]
@@ -492,6 +555,50 @@ pub async fn probe_mirrors(mirrors: Vec<serde_json::Value>) -> Result<Probes> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn feeds_get_release_pages_and_lose_dead_links() {
+        let feed = br##"{"name":"Fitgirl","downloads":[
+          {"title":"#BLUD","repackLinkSource":"https://fitgirl-repacks.site/blud/","uris":[
+            "https://1337x.to/torrent/6258219/BLUD/","magnet:?xt=urn:btih:abc","https://pastefg.hermietkreeft.site/?x#y",
+            "https://fuckingfast.co/a#BLUD.part1.rar"]},
+          {"title":"Only torrent","repackLinkSource":"https://fitgirl-repacks.site/only/","uris":["magnet:?xt=urn:btih:def"]},
+          {"title":"Police Chief Simulator","uris":["https://datanodes.to/y6/P.zip"],
+           "descriptionHtml":"<a href=\"https://ankergames.net/game/police-chief-simulator\">Website</a>"},
+          {"title":"Other","uris":["magnet:?xt=urn:btih:keep"]}
+        ]}"##;
+        let (_, e) = parse(feed).unwrap();
+        assert_eq!(e[0].uris, ["https://fuckingfast.co/a#BLUD.part1.rar", "https://fitgirl-repacks.site/blud/"]);
+        assert_eq!(e[1].uris, ["https://fitgirl-repacks.site/only/"]);
+        assert_eq!(e[2].uris, ["https://datanodes.to/y6/P.zip", "https://ankergames.net/game/police-chief-simulator"]);
+        // Magnets from other sources stay.
+        assert_eq!(e[3].uris, ["magnet:?xt=urn:btih:keep"]);
+        assert_eq!(crate::hosters::classify("https://fitgirl-repacks.site/blud/").1, "FitGirl page");
+        // Stored entries don't carry the raw fields.
+        assert!(!serde_json::to_string(&e[2]).unwrap().contains("descriptionHtml"));
+    }
+
+    /// The AnkerGames catalogue publishes no links at all: every entry carries only a
+    /// `descriptionHtml` anchor to the game's page. That page is the only way to reach the
+    /// download, so it must survive tidying *and* be searchable. Regression for "Call of Duty
+    /// World at War" (2,243-entry feed) missing from Hilt while present on ankergames.net.
+    #[test]
+    fn entry_with_only_a_page_link_is_searchable() {
+        let feed = br#"{"downloads":[
+          {"title":"Call of Duty World at War - V 1.7 / Build 252004","uris":[],"fileSize":"8 GB",
+           "uploadDate":"2026-09-05T09:44:04Z",
+           "descriptionHtml":"<a href=\"https://ankergames.net/game/call-of-duty-world-at-war\">Website with instructions for launching the game</a>"}
+        ]}"#;
+        let (_, e) = parse(feed).unwrap();
+        assert_eq!(e.len(), 1);
+        assert_eq!(e[0].uris, ["https://ankergames.net/game/call-of-duty-world-at-war"]);
+        let hits = search_in([("Anker", e.as_slice())].into_iter(), "call of duty world at war", 10);
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].size.as_deref(), Some("8 GB"));
+        assert_eq!(hits[0].mirrors.len(), 1);
+        assert_eq!(hits[0].mirrors[0].host, "AnkerGames page");
+        assert_eq!(hits[0].mirrors[0].uris, ["https://ankergames.net/game/call-of-duty-world-at-war"]);
+    }
+
     use super::*;
     const FEED: &str = r#"{"name":"Test feed","downloads":[
       {"title":"Hollow Knight v1.5","uris":["https://pixeldrain.com/u/abc","magnet:?xt=urn:btih:123"],"fileSize":"1.2 GB","uploadDate":"2026-01-02T00:00:00Z"},
@@ -736,4 +843,16 @@ pub async fn source_directory_entries() -> Result<Vec<DirectorySource>> {
 #[tauri::command]
 pub async fn verify_download_host(uri: String) -> Result<()> {
     tauri::async_runtime::spawn_blocking(move || hosters::verify_host(&uri)).await.map_err(err)?
+}
+
+/// Import through the same cache and index lock used by Downloads → Sources.
+pub fn import_local_cli(path:&std::path::Path)->Result<String>{
+    let path=std::fs::canonicalize(path).map_err(err)?;
+    if path.extension().is_none_or(|ext|!ext.eq_ignore_ascii_case("json")){return Err("Choose a JSON source.".into());}
+    let dir=std::path::PathBuf::from(std::env::var_os("APPDATA").ok_or("Windows app data unavailable.")?).join("Hilt/downloads/sources");
+    let uri=Url::from_file_path(path).map_err(|_|"Invalid source path.")?.to_string();
+    let report=add_many(&Sources::new(dir),vec![uri],true);
+    if let Some((_,e))=report.failed.into_iter().next(){return Err(e);}
+    let item=report.added.first().ok_or("No source was added.")?;
+    Ok(format!("{}: {} releases",item.name,item.count))
 }

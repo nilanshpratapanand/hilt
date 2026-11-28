@@ -9,9 +9,11 @@ name = "hilt_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
+cc = "1"
 tauri-build = { version = "2.7.5", features = [] }
 
 [dependencies]
+scraper = "0.24"
 tauri = { version = "2.12.6", features = [] }
 tauri-plugin-dialog = "2.8.4"
 serde = { version = "1", features = ["derive"] }
@@ -24,11 +26,16 @@ regex = "1"
 dom_query = "0.29"
 ureq = { version = "3", features = ["json", "cookies"] }
 hilt-core = { path = "../core" }
+reqwest = { version = "0.13", default-features = false, features = ["native-tls", "charset", "system-proxy", "cookies", "http2"] }  # native-tls = SChannel on Windows; default rustls pulls aws-lc-sys (needs CMake/NASM)
+tokio = { version = "1", features = ["sync", "time"] }
+thiserror = "2"
+log = "0.4"
+url = "2"
 tauri-plugin-single-instance = "2"
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.55"
-windows-sys = { version = "0.59", features = ["Win32_Storage_FileSystem", "Win32_UI_Shell"] }
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [dev-dependencies]
 zip = "9.7.0"

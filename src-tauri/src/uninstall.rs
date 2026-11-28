@@ -1,5 +1,5 @@
 //! Uninstall a game from the library: the store's uninstaller (Steam), the game's own
-//! uninstaller (unins000.exe and friends), or the game folder moved to the Recycle Bin.
+//! uninstaller (unins000.exe and friends), or the permanent deletion of the game folder.
 
 use crate::{
     app::{AppState, GameProfile, drop_game, is_running, steam_app_id},
@@ -20,8 +20,8 @@ pub enum Plan {
     /// Installed by Steam: Steam's own uninstall dialog.
     Steam { app_id: u32 },
     /// The game ships an uninstaller.
-    Uninstaller { exe: PathBuf },
-    /// Move this folder to the Recycle Bin.
+    Uninstaller { exe: PathBuf, path: PathBuf },
+    /// Permanently delete this folder.
     Folder { path: PathBuf, bytes: u64, download: bool },
 }
 
@@ -105,16 +105,26 @@ fn target(g: &GameProfile, dl: &Downloads) -> (PathBuf, bool) {
     (g.dir.clone(), false)
 }
 
+fn steam_still_installed(dir: &Path, exe: &Path, app_id: u32) -> bool {
+    let steamapps = dir.ancestors().find(|p| {
+        p.file_name().is_some_and(|name| name.eq_ignore_ascii_case("steamapps"))
+    });
+    !matches!(exe.try_exists(), Ok(false)) || steamapps.is_none_or(|root| {
+        !matches!(root.join(format!("appmanifest_{app_id}.acf")).try_exists(), Ok(false))
+    })
+}
+
 pub fn plan_for(g: &GameProfile, dl: &Downloads) -> Plan {
     if under_steamapps(&g.dir)
         && let Some(app_id) = steam_app_id(g)
+        && steam_still_installed(&g.dir, &g.exe, app_id)
     {
         return Plan::Steam { app_id };
     }
-    if let Some(exe) = find_uninstaller(&g.dir) {
-        return Plan::Uninstaller { exe };
-    }
     let (path, download) = target(g, dl);
+    if !matches!(g.exe.try_exists(), Ok(false)) && let Some(exe) = find_uninstaller(&g.dir) {
+        return Plan::Uninstaller { exe, path };
+    }
     Plan::Folder { bytes: folder_size(&path), path, download }
 }
 
@@ -122,41 +132,6 @@ pub fn plan_for(g: &GameProfile, dl: &Downloads) -> Plan {
 pub async fn uninstall_info(st: State<'_, AppState>, dl: State<'_, Downloads>, id: String) -> Result<UninstallInfo> {
     let g = st.game(&id)?;
     Ok(UninstallInfo { name: g.name.clone(), folder: g.dir.clone(), plan: plan_for(&g, &dl) })
-}
-
-#[cfg(windows)]
-fn recycle(path: &Path) -> Result<()> {
-    use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::UI::Shell::{
-        FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_WANTNUKEWARNING, SHFILEOPSTRUCTW, SHFileOperationW,
-    };
-    // Recycle Bin, no second "are you sure" (Hilt already asked), but Windows still warns
-    // before anything too big for the bin would be deleted for good (FOF_WANTNUKEWARNING).
-    let mut from: Vec<u16> = path.as_os_str().encode_wide().collect();
-    from.extend([0, 0]);
-    let mut op = SHFILEOPSTRUCTW {
-        hwnd: std::ptr::null_mut(),
-        wFunc: FO_DELETE,
-        pFrom: from.as_ptr(),
-        pTo: std::ptr::null(),
-        fFlags: (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_WANTNUKEWARNING) as u16,
-        fAnyOperationsAborted: 0,
-        hNameMappings: std::ptr::null_mut(),
-        lpszProgressTitle: std::ptr::null(),
-    };
-    let rc = unsafe { SHFileOperationW(&mut op) };
-    if op.fAnyOperationsAborted != 0 || path.exists() {
-        return Err(if rc == 0 || op.fAnyOperationsAborted != 0 {
-            "Uninstall cancelled. The folder is still there.".into()
-        } else {
-            format!("Windows couldn't move the folder to the Recycle Bin (code {rc}). Close anything using its files and try again.")
-        });
-    }
-    Ok(())
-}
-#[cfg(not(windows))]
-fn recycle(_: &Path) -> Result<()> {
-    Err("Uninstall is only supported on Windows.".into())
 }
 
 /// Returns what happened, as a sentence for the user.
@@ -170,33 +145,33 @@ pub async fn uninstall_game(app: tauri::AppHandle, id: String) -> Result<String>
         if is_running(&g.exe) {
             return Err(format!("Close {} first.", g.name));
         }
+        let (path, download) = target(&g, &dl);
         match plan_for(&g, &dl) {
             Plan::Steam { app_id } => {
                 Command::new("explorer").arg(format!("steam://uninstall/{app_id}")).spawn().map_err(err)?;
-                Ok("Steam is asking to confirm. Hilt drops the game from the library once Steam has removed it.".into())
+                return Ok("Steam is asking to confirm. Hilt drops the game from the library once Steam has removed it.".into())
             }
-            Plan::Uninstaller { exe } => {
+            Plan::Uninstaller { exe, .. } => {
                 let status = Command::new(&exe).current_dir(exe.parent().unwrap_or(Path::new("."))).status().map_err(|e| format!("Couldn't start the uninstaller: {e}"))?;
-                if g.exe.exists() {
+                if !status.success() || g.exe.try_exists().map_err(err)? {
                     return Err(if status.success() { "The uninstaller finished but the game is still there.".into() } else { "Uninstall cancelled.".into() });
                 }
-                drop_game(&st, &id)?;
-                Ok(format!("{} uninstalled.", g.name))
             }
-            Plan::Folder { path, download, .. } => {
-                if protected(&path) || !g.exe.starts_with(&path) {
-                    return Err(format!("Hilt won't delete {} because it isn't only this game's folder. Remove the files yourself, then remove the game from Hilt.", path.display()));
-                }
-                recycle(&path)?;
-                if download
-                    && let Some((job, _)) = dl.job_for_game(&id)
-                {
-                    let _ = dl.forget_job(&job);
-                }
-                drop_game(&st, &id)?;
-                Ok(format!("{} moved to the Recycle Bin.", g.name))
-            }
+            Plan::Folder { .. } => {}
         }
+        if path.try_exists().map_err(err)? {
+            if protected(&path) || !path.is_absolute() || !g.exe.starts_with(&path) {
+                return Err(format!("Hilt can't safely delete {}. Review the remaining files before removing the library entry.", path.display()));
+            }
+            fs::remove_dir_all(&path).map_err(|e| {
+                format!("Couldn't permanently delete {}: {e}. Close anything using its files and try again.", path.display())
+            })?;
+        }
+        if download && let Some((job, _)) = dl.job_for_game(&id) {
+            dl.forget_job(&job)?;
+        }
+        drop_game(&st, &id)?;
+        Ok(format!("{} uninstalled.", g.name))
     })
     .await
     .map_err(err)?
@@ -214,6 +189,18 @@ mod tests {
             assert!(!protected(Path::new(p)), "{p}");
         }
     }
+    #[test]
+    fn steam_leftovers_can_be_deleted_after_uninstall() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("steamapps");
+        let dir = root.join("common/game");
+        fs::create_dir_all(&dir).unwrap();
+        let exe = dir.join("game.exe");
+        assert!(!steam_still_installed(&dir, &exe, 42));
+        fs::write(root.join("appmanifest_42.acf"), "").unwrap();
+        assert!(steam_still_installed(&dir, &exe, 42));
+    }
+
     #[test]
     fn steam_paths_and_uninstallers() {
         assert!(under_steamapps(Path::new(r"D:\SteamLibrary\steamapps\common\Sekiro")));

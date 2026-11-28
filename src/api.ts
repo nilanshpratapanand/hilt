@@ -58,6 +58,7 @@ export interface ModView {
 }
 
 export interface GameView {
+  mod_sources: { key: string; label: string }[];
   id: string;
   name: string;
   dir: string;
@@ -187,7 +188,7 @@ export const api = {
   addGame: (exe: string, name?: string) => invoke<string>('add_game', { exe, name: name ?? null }),
   removeGame: (id: string) => invoke<void>('remove_game', { id }),
   uninstallInfo: (id: string) =>
-    invoke<{ name: string; folder: string; plan: { kind: 'steam'; app_id: number } | { kind: 'uninstaller'; exe: string } | { kind: 'folder'; path: string; bytes: number; download: boolean } }>('uninstall_info', { id }),
+    invoke<{ name: string; folder: string; plan: { kind: 'steam'; app_id: number } | { kind: 'uninstaller'; exe: string; path: string } | { kind: 'folder'; path: string; bytes: number; download: boolean } }>('uninstall_info', { id }),
   uninstallGame: (id: string) => invoke<string>('uninstall_game', { id }),
   gameView: (id: string) => invoke<GameView>('game_view', { id }),
   gameArt: (id: string) => invoke<Art>('game_art', { id }),

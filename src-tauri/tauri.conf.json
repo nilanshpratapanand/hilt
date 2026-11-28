@@ -25,7 +25,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' data: https://shared.fastly.steamstatic.com; style-src 'self' 'unsafe-inline'; font-src 'self' data:"
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' data: https://*.steamstatic.com https://staticdelivery.nexusmods.com https://img.gta5-mods.com; style-src 'self' 'unsafe-inline'; font-src 'self' data:; media-src 'self' data:"
     }
   },
   "bundle": {

@@ -205,6 +205,7 @@ pub struct GameView {
     exe: String,
     running: bool,
     frameworks: Frameworks,
+    mod_sources: Vec<ModSource>,
     mods: Vec<ModView>,
 }
 
@@ -329,6 +330,7 @@ fn build_game_view(st: &AppState, g: &GameProfile) -> Res<GameView> {
         exe: g.exe.to_string_lossy().into_owned(),
         running: is_running(&g.exe),
         frameworks: fw,
+        mod_sources: mod_sources(&g),
         mods,
     })
 }
@@ -462,6 +464,7 @@ pub(crate) fn register_game(st: &AppState, exe: PathBuf, name: Option<String>, s
     let name = known
         .map(|k| k.name.to_string())
         .or(name.filter(|n| !n.trim().is_empty()))
+        .or_else(|| crate::identity::installation_title(&exe))
         .or_else(|| {
             let d = detect::describe(&dir, None, Some(exe.clone()), detect::Source::Manual);
             (d.engine != detect::Engine::Unknown).then_some(d.name)
@@ -478,6 +481,27 @@ pub(crate) fn register_game(st: &AppState, exe: PathBuf, name: Option<String>, s
     if select || s.selected.is_none() { s.selected = Some(id.clone()); }
     st.save(&s)?;
     Ok(id)
+}
+
+#[tauri::command]
+pub async fn identify_game(st: State<'_, AppState>, id: String) -> Res<String> {
+    let g = st.game(&id)?;
+    let local = games::known_by_exe(&g.exe).map(|k| k.name.to_string())
+        .or_else(|| crate::identity::installation_title(&g.exe));
+    let title = match local {
+        Some(name) => name,
+        None => {
+            let (cache, app_id) = identity_cache(&st, &g);
+            let query = crate::identity::lookup_title(&g.name);
+            tauri::async_runtime::spawn_blocking(move || crate::identity::resolve(&cache, &query, app_id))
+                .await.map_err(err)?.name.ok_or("No matching game title found.")?
+        }
+    };
+    let mut settings = st.settings.lock().unwrap();
+    let game = settings.games.iter_mut().find(|game| game.id == id).ok_or("Game removed")?;
+    game.name = title.clone();
+    st.save(&settings)?;
+    Ok(title)
 }
 
 #[tauri::command]
@@ -598,8 +622,10 @@ pub async fn framework_install(st: State<'_, AppState>, id: String, zip: Option<
     let state_path = st.state_path(&id);
     let mut state = DeployState::load(&state_path).map_err(err)?;
     let backups = st.backups(&id);
-    framework::install(&Deployer { game_dir: &g.dir, backup_root: &backups }, &mut state, &dll).map_err(err)?;
+    // Save even on failure: a reinstall uninstalls first, so the folder may already have changed.
+    let done = framework::install(&Deployer { game_dir: &g.dir, backup_root: &backups }, &mut state, &dll);
     state.save(&state_path).map_err(err)?;
+    done.map_err(err)?;
     let rec = framework::Installed {
         release,
         sha256,
@@ -627,12 +653,14 @@ pub async fn framework_remove(st: State<'_, AppState>, id: String) -> Res<GameVi
             let _ = crate::cheats::all_off(&g.dir, g.known_id.as_deref());
             crate::cheats::uninstall(&g.dir, g.known_id.as_deref())?;
         }
-        framework::uninstall_bepinex(&dep, &mut state).map_err(err)?;
+        let done = framework::uninstall_bepinex(&dep, &mut state);
         state.save(&state_path).map_err(err)?;
+        done.map_err(err)?;
         return build_game_view(&st, &g);
     }
-    framework::uninstall(&dep, &mut state).map_err(err)?;
+    let done = framework::uninstall(&dep, &mut state);
     state.save(&state_path).map_err(err)?;
+    done.map_err(err)?;
     let _ = std::fs::remove_file(framework_record(&st, &id));
     build_game_view(&st, &g)
 }
@@ -657,8 +685,10 @@ async fn install_bepinex(st: &AppState, g: &GameProfile, zip: Option<String>) ->
     let state_path = st.state_path(&g.id);
     let mut state = DeployState::load(&state_path).map_err(err)?;
     let backups = st.backups(&g.id);
-    framework::install_bepinex(&Deployer { game_dir: &g.dir, backup_root: &backups }, &mut state, &items).map_err(err)?;
+    // Save even on failure: a reinstall uninstalls first, so the folder may already have changed.
+    let done = framework::install_bepinex(&Deployer { game_dir: &g.dir, backup_root: &backups }, &mut state, &items);
     state.save(&state_path).map_err(err)?;
+    done.map_err(err)?;
     build_game_view(st, g)
 }
 
@@ -692,7 +722,12 @@ pub async fn game_art(st: State<'_, AppState>, id: String) -> Res<Art> {
     let (w, l) = games::local_art(&g.dir);
     let cache = identity_cache(&st, &g);
     let g2 = g.clone();
-    let ident = tauri::async_runtime::spawn_blocking(move || crate::identity::resolve(&cache.0, &g2.name, cache.1)).await.ok();
+    // Search with the release label removed: "Silksong – v1.0.28324" never matches a store name.
+    let ident = tauri::async_runtime::spawn_blocking(move || {
+        let inferred = if named_after_exe(&g2) { crate::identity::installation_title(&g2.exe) } else { None };
+        let title = crate::identity::lookup_title(&crate::downloads::game_title(inferred.as_deref().unwrap_or(&g2.name)));
+        crate::identity::resolve(&cache.0, &title, cache.1)
+    }).await.ok();
     if let Some(official) = ident.as_ref().and_then(|i| i.name.clone()) {
         rename_folder_named(&st, &g, &official);
     }
@@ -705,7 +740,7 @@ pub async fn game_art(st: State<'_, AppState>, id: String) -> Res<Art> {
     };
     let pick = |name: &str, max: u64| steam.as_ref().map(|d| d.join(name)).filter(|p| p.is_file()).and_then(|p| data_url(&p, max));
     Ok(Art {
-        wallpaper: pick("hero.jpg", 4 * 1024 * 1024).or_else(|| w.and_then(|p| data_url(&p, 8 * 1024 * 1024))),
+        wallpaper: pick("hero.jpg", 4 * 1024 * 1024).or_else(|| w.and_then(|p| data_url(&p, 8 * 1024 * 1024))).or_else(|| pick("header.jpg", 1024 * 1024)),
         logo: pick("logo.png", 2 * 1024 * 1024).or_else(|| l.and_then(|p| data_url(&p, 4 * 1024 * 1024))),
         cover: pick("cover.jpg", 2 * 1024 * 1024),
         header: pick("header.jpg", 1024 * 1024),
@@ -777,9 +812,9 @@ pub async fn check_install(st: State<'_, AppState>, id: String, mod_id: String) 
         conflicts: conflicts
             .into_iter()
             .map(|c| match c {
-                Conflict::OtherMod { rel, mod_id } => format!("{rel} â€” from {mod_id}"),
-                Conflict::ExistingFile { rel, vortex: true } => format!("{rel} â€” managed by Vortex"),
-                Conflict::ExistingFile { rel, .. } => format!("{rel} â€” already in the game folder"),
+                Conflict::OtherMod { rel, mod_id } => format!("{rel} (from {mod_id})"),
+                Conflict::ExistingFile { rel, vortex: true } => format!("{rel} (managed by Vortex)"),
+                Conflict::ExistingFile { rel, .. } => format!("{rel} (already in the game folder)"),
             })
             .collect(),
         vortex,
@@ -797,17 +832,19 @@ pub async fn set_mod_enabled(st: State<'_, AppState>, id: String, mod_id: String
     let mut state = DeployState::load(&state_path).map_err(err)?;
     let backups = st.backups(&id);
     let dep = Deployer { game_dir: &g.dir, backup_root: &backups };
-    if enabled {
+    let done = if enabled {
         let m = lib.get(&mod_id).map_err(err)?;
         let a = lib.analysis(&m, g.dir.join("_storage_").is_dir()).map_err(err)?;
         if !a.options.is_empty() && m.option.is_none() {
             return Err("Pick which version of this mod to use first.".into());
         }
-        dep.install(&mut state, &mod_id, &items_for(&lib, &m, &a.files)).map_err(err)?;
+        dep.install(&mut state, &mod_id, &items_for(&lib, &m, &a.files))
     } else {
-        dep.uninstall(&mut state, &mod_id).map_err(err)?;
-    }
+        dep.uninstall(&mut state, &mod_id)
+    };
+    // A failed uninstall may already have put some files back: record that before reporting.
     state.save(&state_path).map_err(err)?;
+    done.map_err(err)?;
     build_game_view(&st, &g)
 }
 
@@ -821,8 +858,9 @@ pub async fn delete_mod(st: State<'_, AppState>, id: String, mod_id: String) -> 
             return Err("Close the game first.".into());
         }
         let backups = st.backups(&id);
-        Deployer { game_dir: &g.dir, backup_root: &backups }.uninstall(&mut state, &mod_id).map_err(err)?;
+        let done = Deployer { game_dir: &g.dir, backup_root: &backups }.uninstall(&mut state, &mod_id);
         state.save(&state_path).map_err(err)?;
+        done.map_err(err)?;
     }
     st.library(&id).remove(&mod_id).map_err(err)?;
     build_game_view(&st, &g)
@@ -897,6 +935,51 @@ pub async fn fluffy_archives(st: State<'_, AppState>, id: String) -> Res<Vec<Fou
             (!lib.has_source(&name)).then(|| FoundArchive { path: p.to_string_lossy().into_owned(), name })
         })
         .collect())
+}
+
+#[derive(Serialize)]
+pub(crate) struct ModSource {
+    pub(crate) key: &'static str,
+    label: &'static str,
+    #[serde(skip)]
+    pub(crate) url: String,
+}
+
+pub(crate) fn mod_sources(game: &GameProfile) -> Vec<ModSource> {
+    let inferred = crate::identity::installation_title(&game.exe);
+    let title = if named_after_exe(game) { inferred.as_deref().unwrap_or(&game.name) } else { &game.name };
+    let normalized = hilt_core::trainers::normalize(title);
+    let gta = normalized.strip_prefix("grand theft auto").or_else(|| normalized.strip_prefix("gta"));
+    let gta_v = gta.is_some_and(|suffix| matches!(suffix.trim(), "5" | "v" | "5 legacy" | "5 enhanced" | "v legacy" | "v enhanced"));
+    let domain = crate::cheats::entry(&game.dir, game.known_id.as_deref())
+        .and_then(|(entry, _)| entry.nexus_domain.clone())
+        .or_else(|| gta_v.then(|| if normalized.ends_with("enhanced") { "gta5enhanced" } else { "gta5" }.to_owned()));
+    let mut sources = vec![ModSource {
+        key: "nexus", label: "Nexus Mods (Vortex)",
+        url: domain.map(|d| format!("https://www.nexusmods.com/games/{d}/mods"))
+            .unwrap_or_else(|| "https://www.nexusmods.com/games".into()),
+    }];
+    if gta_v {
+        sources.push(ModSource { key: "gta5", label: "GTA5-Mods", url: "https://www.gta5-mods.com/all".into() });
+    } else if gta.is_some() {
+        sources.push(ModSource { key: "gtagarage", label: "GTAGarage", url: "https://www.gtagarage.com/mods/index.php".into() });
+    }
+    sources
+}
+
+#[tauri::command]
+pub async fn browse_mod_source(app: AppHandle, st: State<'_, AppState>, id: String, source: String, link: Option<String>) -> Res<()> {
+    let game = st.game(&id)?;
+    let library = mod_sources(&game).into_iter().find(|s| s.key == source).ok_or("Library unavailable for this game.")?;
+    let base = tauri::Url::parse(&library.url).map_err(err)?;
+    let page = tauri::Url::parse(link.as_deref().unwrap_or(&library.url)).map_err(err)?;
+    if page.origin() != base.origin() { return Err("Invalid mod page.".into()); }
+    tauri::WebviewWindowBuilder::new(&app, format!("mod-library-{}", uuid::Uuid::new_v4()), tauri::WebviewUrl::External(page))
+        .title(format!("{} · {}", game.name, library.label))
+        .inner_size(1160.0, 780.0)
+        .on_navigation(|url| url.scheme() == "https")
+        .build().map_err(err)?;
+    Ok(())
 }
 
 // ---------- ReShade ----------
@@ -984,8 +1067,10 @@ pub async fn reshade_install(st: State<'_, AppState>, id: String, setup: String)
     let state_path = st.state_path(&id);
     let mut state = DeployState::load(&state_path).map_err(err)?;
     let backups = st.backups(&id);
-    reshade::install(&Deployer { game_dir: &g.dir, backup_root: &backups }, &mut state, &dll, "dxgi.dll").map_err(err)?;
+    // Save even on failure: a reinstall uninstalls first, so the folder may already have changed.
+    let done = reshade::install(&Deployer { game_dir: &g.dir, backup_root: &backups }, &mut state, &dll, "dxgi.dll");
     state.save(&state_path).map_err(err)?;
+    done.map_err(err)?;
     Ok(reshade_view(&st, &g))
 }
 
@@ -1066,15 +1151,22 @@ pub async fn set_cheat(st: State<'_, AppState>, id: String, key: String, on: boo
 
 // ---------- game identity ----------
 
+fn named_after_exe(game: &GameProfile) -> bool {
+    game.exe.file_stem().and_then(|s| s.to_str()).is_some_and(|stem| stem.eq_ignore_ascii_case(&game.name))
+}
+
 /// A game still called by its folder name ("DIDE") takes its official name once known.
 /// Names the user typed or picked are left alone.
 fn rename_folder_named(st: &AppState, g: &GameProfile, official: &str) {
     let folder = g.dir.file_name().map(|f| f.to_string_lossy().to_lowercase());
-    if folder.as_deref() != Some(&g.name.to_lowercase()) || g.name == official {
+    // Rename names that came from a folder or from a download's release label, never one the
+    // user typed in.
+    let release_label = crate::downloads::game_title(&g.name) != g.name;
+    if (folder.as_deref() != Some(&g.name.to_lowercase()) && !release_label && !named_after_exe(g)) || g.name == official {
         return;
     }
     let mut s = st.settings.lock().unwrap();
-    if let Some(x) = s.games.iter_mut().find(|x| x.id == g.id) {
+    if let Some(x) = s.games.iter_mut().find(|x| x.id == g.id && x.name == g.name) {
         x.name = official.to_string();
     }
     let _ = st.save(&s);

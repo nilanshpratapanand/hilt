@@ -180,6 +180,8 @@
 .dl-card-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
 .dl-game-card { width:100%; aspect-ratio:1.96; display:flex; align-items:flex-end; border-radius:9px; padding:14px; }
 .dl-game-card:hover,.dl-game-card:focus-visible,.dl-game-card[aria-pressed="true"] { border-color:var(--accent); }
+.dl-card-size { display:block; margin-bottom:6px; font-size:12px; line-height:1.3; color:#eef1f3; font-variant-numeric:tabular-nums; text-shadow:0 1px 4px #000; }
+.dl-feature .dl-card-size { margin-bottom:14px; font-size:14px; }
 .dl-card-copy { min-width:0; }
 .dl-card-copy strong { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; font-size:clamp(15px,1.35vw,21px); line-height:1.1; margin-bottom:7px; letter-spacing:-.025em; text-shadow:0 1px 5px #000; }
 .dl-provider-tags { gap:4px; }
@@ -228,3 +230,12 @@
 @media (prefers-reduced-motion: reduce) { .dl-graph-idle i { animation: none; } }
 .dl-axis.top, .dl-axis.mid { right: auto; left: 0; }
 .dl-axis.mid { top: calc(50% - 4px); }
+
+/* Files found on a download page opened in Hilt */
+.dl-page-files { display: grid; gap: 2px; padding-bottom: 12px; }
+.dl-page-files .dl-hit-main { padding-bottom: 6px; }
+.dl-extras { display: flex; flex-wrap: wrap; gap: 8px 18px; padding: 4px 18px 6px; }
+.dl-extras label { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; color: var(--muted); cursor: pointer; }
+.dl-extras input { accent-color: var(--accent, #d4f56b); }
+.dl-extras-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 16px 0 18px; }
+.dl-page-files .dl-err { color: var(--danger, #ee9294); }

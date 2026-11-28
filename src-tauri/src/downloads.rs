@@ -1,8 +1,10 @@
+#[path = "ddl.rs"]
+mod ddl;
 use crate::install_status::{Revision, free_bytes, revision};
 use crate::{
     app::{AppState, hidden, open_in_explorer, register_game},
     download_speed::{self, Measurement, Package},
-    download_tools::{ARIA, HATCH, Result, err},
+    download_tools::{ARIA, HATCH, INNO, Result, err},
     hosters,
     transfer::{self, Progress},
 };
@@ -54,6 +56,9 @@ enum Stage {
 #[derive(Clone, Serialize, Deserialize)]
 struct Job {
     #[serde(default)] moving_to:Option<PathBuf>,
+    /// Archive relative to Files, saved before HatchZip starts consuming it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    extracting_archive: Option<PathBuf>,
     id: String,
     name: String,
     folder: PathBuf,
@@ -75,6 +80,9 @@ struct Job {
     /// IDM already has these files in its queue (don't add them twice on resume).
     #[serde(default)]
     idm_sent: bool,
+    /// Run a game's installer unattended instead of showing it (Guided is the default).
+    #[serde(default)]
+    silent: bool,
     #[serde(skip)]
     progress: Progress,
 }
@@ -288,6 +296,7 @@ pub fn queue_download(
     packages: Vec<Package>,
     destination: Option<PathBuf>,
     engine: Option<Engine>,
+    silent: Option<bool>,
 ) -> Result<()> {
     let files = packages
         .first()
@@ -310,7 +319,7 @@ pub fn queue_download(
         }
     }
     let base = destination.unwrap_or(app.path().download_dir().map_err(err)?.join("Hilt"));
-    enqueue(&st, name, packages, files, base, engine)
+    enqueue(&st, name, packages, files, base, engine, silent.unwrap_or(false))
 }
 
 fn enqueue(
@@ -320,6 +329,7 @@ fn enqueue(
     files: Vec<DownloadFile>,
     base: PathBuf,
     engine: Engine,
+    silent: bool,
 ) -> Result<()> {
     st.owner()?;
     if !base.is_absolute() {
@@ -332,6 +342,7 @@ fn enqueue(
     let mut jobs = st.jobs.lock().unwrap();
     jobs.push(Job {
         moving_to:None,
+        extracting_archive: None,
         id,
         name: name.into(),
         folder,
@@ -346,6 +357,7 @@ fn enqueue(
         game: None,
         engine,
         idm_sent: false,
+        silent,
         progress: Progress::default(),
     });
     if let Err(e) = st.save(&jobs) {
@@ -386,6 +398,7 @@ pub fn control_download(st: State<'_, Downloads>, id: String, action: String) ->
                 .ok_or("Installation folder unavailable.")?
                 .to_owned(),
             job.engine,
+            job.silent,
         );
     }
     if action == "folder" {
@@ -412,6 +425,12 @@ pub fn control_download(st: State<'_, Downloads>, id: String, action: String) ->
         if let Err(e) = st.save(&jobs) {
             jobs.insert(index, job);
             return Err(e);
+        }
+        drop(jobs);
+        // Complete and Ready jobs hold an installed game (or its installer); keep those.
+        // Anything earlier is partial data that can no longer be resumed.
+        if job.game.is_none() && matches!(job.stage, Stage::Paused | Stage::Failed | Stage::Queued) && own_folder(&job) {
+            thread::spawn(move || { let _ = fs::remove_dir_all(&job.folder); });
         }
         return Ok(());
     }
@@ -470,9 +489,9 @@ pub fn link_download(
         if j.stage != Stage::Ready {
             return Err("This download is not ready to add.".into());
         }
-        j.game = Some(register_game(&library, exe, Some(j.name.clone()), false)?);
+        j.game = Some(register_game(&library, exe.clone(), Some(game_title(&j.name)), false)?);
         j.stage = Stage::Complete;
-        j.detail.clear();
+        j.detail = freed_note(clean_job(&j.folder, &exe));
         Ok(())
     })
 }
@@ -517,6 +536,20 @@ pub fn spawn(app: AppHandle) {
     thread::spawn(move || {
         let st = app.state::<Downloads>();
         if st.owner().is_err(){return;}
+        // Older versions left completed offline installers at "Files ready".
+        let ready: Vec<_> = st.jobs.lock().unwrap().iter().filter(|j| j.stage == Stage::Ready).cloned().collect();
+        for job in ready {
+            if [job.folder.join("Files"), job.folder.join("Game")].iter()
+                .any(|root| source_installer(root).ok().flatten().is_some()) {
+                let _ = st.edit(&job.id, |j| { j.stage = Stage::Queued; j.detail.clear(); Ok(()) });
+            }
+        }
+        let done: Vec<_> = st.jobs.lock().unwrap().iter().filter(|j| j.stage == Stage::Complete).cloned().collect();
+        for job in done {
+            if let Some(g) = job.game.as_deref().and_then(|g| app.state::<AppState>().game(g).ok()) {
+                clean_job(&job.folder, &g.exe);
+            }
+        }
         let interrupted:Vec<_>=st.jobs.lock().unwrap().iter().filter(|j|j.stage==Stage::Moving).cloned().collect();
         for j in interrupted{
             let _=finish_move(&st,&app.state::<AppState>(),&j);
@@ -548,10 +581,15 @@ pub fn spawn(app: AppHandle) {
 }
 
 fn settle(app: &AppHandle, st: &Downloads, job: &Job, result: Result<Option<String>>) {
+            let freed = match &result {
+                Ok(Some(game)) => app.state::<AppState>().game(game).map(|g| clean_job(&job.folder, &g.exe)).unwrap_or(0),
+                _ => 0,
+            };
             let saved = st.edit(&job.id, |j| {
                 match result {
                     Ok(Some(game)) => {
                         j.stage = Stage::Complete;
+                        j.detail = freed_note(freed);
                         j.game = Some(game);
                     }
                     Ok(None) => {
@@ -573,6 +611,64 @@ fn settle(app: &AppHandle, st: &Downloads, job: &Job, result: Result<Option<Stri
             let _ = app.emit_to("main", "downloads-updated", ());
 }
 
+/// The game's name without the release label ("Hollow Knight: Silksong – v1.0.28324" ->
+/// "Hollow Knight: Silksong"), so the library shows it cleanly and Steam art matches it.
+pub(crate) fn game_title(release: &str) -> String {
+    crate::dl_sources::browse::display_name(release.trim()).to_string()
+}
+
+/// A folder Hilt made for this job (`<slug>-<id prefix>`), so deleting it can't hit anything else.
+fn own_folder(job: &Job) -> bool {
+    job.folder.file_name().is_some_and(|n| n.to_string_lossy().ends_with(&format!("-{}", &job.id[..8.min(job.id.len())])))
+}
+
+/// After a game is installed, delete what the job left behind: the downloaded archives or
+/// installer (`Files`), the unpacked repack once its setup was extracted into `Installed`
+/// (`Game`), and interrupted extractions (`Unpacking`, `.tmp*`). The top-level folder the game
+/// runs from is kept whichever it is; in it only transfer bookkeeping goes. Returns bytes freed.
+fn clean_job(folder: &Path, exe: &Path) -> u64 {
+    let keep = exe.strip_prefix(folder).ok().and_then(|r| r.components().next()).map(|c| c.as_os_str().to_owned());
+    let Ok(entries) = fs::read_dir(folder) else { return 0 };
+    let size = |p: &Path| walk_files(p).unwrap_or_default().iter().filter_map(|f| fs::metadata(f).ok()).map(|m| m.len()).sum::<u64>();
+    let mut freed = 0;
+    for e in entries.flatten() {
+        let name = e.file_name();
+        if keep.as_deref() == Some(name.as_os_str()) || !e.file_type().is_ok_and(|t| t.is_dir()) { continue; }
+        let n = name.to_string_lossy();
+        if !matches!(n.as_ref(), "Files" | "Game" | "Unpacking") && !n.starts_with(".tmp") { continue; }
+        let bytes = size(&e.path());
+        if fs::remove_dir_all(e.path()).is_ok() { freed += bytes; }
+    }
+    if let Some(Ok(entries)) = keep.map(|k| fs::read_dir(folder.join(k))) {
+        for e in entries.flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_file())) {
+            let n = e.file_name().to_string_lossy().to_ascii_lowercase();
+            let bookkeeping = n.ends_with(".aria2") || n == "idm-sent" || (n.starts_with(".part-") && n.ends_with(".done"));
+            if bookkeeping && let Ok(m) = e.metadata() && fs::remove_file(e.path()).is_ok() { freed += m.len(); }
+        }
+    }
+    freed
+}
+
+fn freed_note(freed: u64) -> String {
+    if freed < 1 << 20 { return String::new(); }
+    let gb = freed as f64 / (1u64 << 30) as f64;
+    if gb >= 1.0 { format!("Freed {gb:.1} GB of download files.") } else { format!("Freed {} MB of download files.", freed >> 20) }
+}
+
+/// Loose .bin files a repack's setup reads from its own folder (FitGirl's fg-optional and
+/// fg-selective files) go next to the unpacked setup.exe. Hard links: no extra disk space, and
+/// the downloaded copies stay where a resumed download checks them.
+fn place_extras(files: &[DownloadFile], incoming: &Path, game: &Path) -> Result<()> {
+    let dir = source_installer(game)?.and_then(|s| s.parent().map(Path::to_path_buf)).unwrap_or_else(|| game.to_path_buf());
+    for f in files.iter().filter(|f| f.name.to_ascii_lowercase().ends_with(".bin")) {
+        let (from, to) = (incoming.join(&f.name), dir.join(&f.name));
+        if from.is_file() && !to.exists() && fs::hard_link(&from, &to).is_err() {
+            fs::copy(&from, &to).map_err(err)?;
+        }
+    }
+    Ok(())
+}
+
 fn is_archive(p: &Path) -> bool {
     let name = p
         .file_name()
@@ -584,6 +680,7 @@ fn is_archive(p: &Path) -> bool {
             .strip_suffix(".rar")
             .and_then(|s| s.parse::<u32>().ok())
         {
+            // Accept both part1.rar and part01.rar (zero-padded) as volume one.
             return num == 1;
         }
     }
@@ -627,8 +724,166 @@ fn walk_files(root: &Path) -> Result<Vec<PathBuf>> {
     Ok(files)
 }
 
+fn is_setup(p: &Path) -> bool {
+    let name = p.file_name().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
+    name.ends_with(".exe") && (name == "setup.exe" || name.starts_with("setup_") || name.starts_with("setup-"))
+}
+
+fn source_installer(root: &Path) -> Result<Option<PathBuf>> {
+    let mut installers = walk_files(root)?.into_iter().filter(|p| is_setup(p))
+        .filter(|p| !p.strip_prefix(root).unwrap_or(p).components().any(|c| {
+            let s = c.as_os_str().to_string_lossy().to_ascii_lowercase();
+            ["redist", "directx", "prereq", "support"].iter().any(|word| s.contains(word))
+        })).collect::<Vec<_>>();
+    installers.sort_by_key(|p| p.components().count());
+    Ok(installers.first().filter(|first| installers.get(1).is_none_or(|next| next.components().count() > first.components().count())).cloned())
+}
+
+fn gog_launch(files: &[PathBuf]) -> Option<PathBuf> {
+    for path in files.iter().filter(|p| p.extension().is_some_and(|x| x == "info") && p.file_name().unwrap_or_default().to_string_lossy().starts_with("goggame-")) {
+        let Ok(bytes) = fs::read(path) else { continue };
+        let Ok(info) = serde_json::from_slice::<serde_json::Value>(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes)) else { continue };
+        let Some(tasks) = info["playTasks"].as_array() else { continue };
+        for task in tasks.iter().filter(|t| t["isPrimary"] == true && t["type"].as_str().is_some_and(|s| s.eq_ignore_ascii_case("FileTask"))) {
+            let Some(rel) = task["path"].as_str().map(Path::new) else { continue };
+            if !rel.components().all(|c| matches!(c, std::path::Component::Normal(_) | std::path::Component::CurDir)) { continue; }
+            let exe = path.parent()?.join(rel);
+            if exe.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")) && !is_setup(&exe) && files.contains(&exe) { return Some(exe); }
+        }
+    }
+    None
+}
+
+fn installed_exe(st: &Downloads, job: &Job, source: &Path, cache: &Path) -> Result<Option<PathBuf>> {
+    let dest = job.folder.join("Installed");
+    if dest.is_dir() && let Some(exe) = game_executable(&dest)? { return Ok(Some(exe)); }
+    if let Some(exe) = game_executable(source)? { return Ok(Some(exe)); }
+    let Some(setup) = source_installer(source)? else { return Ok(None) };
+    st.phase(&job.id, Stage::Extracting)?;
+    st.edit(&job.id, |j| { j.detail = "Installing game files…".into(); Ok(()) })?;
+    // 1. Unpack the installer without running it: GOG offline installers, no admin prompt.
+    if !dest.exists() && let Some(exe) = inno_unpack(cache, &job.folder, &setup, &dest)? {
+        return Ok(Some(exe));
+    }
+    // 2. Repacks (FitGirl, DODI, ...) keep the game in their own compressed archives that only
+    //    their setup can read: run it unattended into Installed.
+    let kind = setup_kind(&setup);
+    let log = job.folder.join("install.log");
+    let dir = setup.parent().unwrap_or(source);
+    if !job.silent {
+        // Guided: the installer's own window (options, music toggle, progress), already pointed at
+        // Installed. Hilt waits and adds the game when it closes.
+        st.edit(&job.id, |j| { j.detail = "The installer is open. Choose its options and finish it there; Hilt adds the game when it closes.".into(); Ok(()) })?;
+        let args = match kind {
+            Some(SetupKind::Inno) => format!(r#"/DIR="{}" /LANG=english /LOG="{}""#, dest.display(), log.display()),
+            Some(SetupKind::Nsis) => format!("/D={}", dest.display()),
+            None => String::new(),
+        };
+        let code = run_installer(&setup, &args, dir, true, || {})?;
+        if code != 0 {
+            return Err("The installer was closed before it finished. Retry to open it again.".into());
+        }
+        st.edit(&job.id, |j| { j.detail.clear(); Ok(()) })?;
+        // Installed somewhere else: the user points Hilt at the game.
+        return game_executable(&dest).or(Ok(None));
+    }
+    let Some(kind) = kind else { return Ok(None) };
+    st.edit(&job.id, |j| { j.detail = "Installing in the background. Windows may ask for permission once.".into(); Ok(()) })?;
+    let args = match kind {
+        SetupKind::Inno => format!(r#"/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /NOCANCEL /LANG=english /DIR="{}" /LOG="{}""#, dest.display(), log.display()),
+        // NSIS wants /D last and unquoted.
+        SetupKind::Nsis => format!("/S /D={}", dest.display()),
+    };
+    let code = run_installer(&setup, &args, dir, false, || {
+        let done = walk_files(&dest).unwrap_or_default().iter().filter_map(|f| fs::metadata(f).ok()).map(|m| m.len()).sum::<u64>();
+        let _ = st.edit(&job.id, |j| { j.detail = format!("Installing in the background: {:.1} GB so far.", done as f64 / (1u64 << 30) as f64); Ok(()) });
+    })?;
+    if code != 0 {
+        return Err(format!("The installer stopped with code {code}.{}", if log.is_file() { format!(" Its log: {}", log.display()) } else { String::new() }));
+    }
+    let exe = game_executable(&dest)?.ok_or("The installer finished but no game executable was found. Use Choose game .exe.")?;
+    st.edit(&job.id, |j| { j.detail.clear(); Ok(()) })?;
+    Ok(Some(exe))
+}
+
+/// innoextract into a temp folder; kept as Installed only if it holds a game.
+fn inno_unpack(cache: &Path, folder: &Path, setup: &Path, dest: &Path) -> Result<Option<PathBuf>> {
+    let tool = INNO.install(cache)?;
+    let temp = tempfile::tempdir_in(folder).map_err(err)?;
+    let output = hidden(Command::new(tool).args(["--extract", "--gog", "--exclude-temp", "--silent", "--output-dir"])
+        .arg(temp.path()).arg(setup)).output().map_err(err)?;
+    if !output.status.success() {
+        return Ok(None);
+    }
+    let Some(exe) = game_executable(temp.path())? else { return Ok(None) };
+    let target = dest.join(exe.strip_prefix(temp.path()).map_err(err)?);
+    fs::rename(temp.path(), dest).map_err(err)?;
+    Ok(Some(target))
+}
+
+#[derive(Debug, PartialEq)]
+enum SetupKind { Inno, Nsis }
+
+/// Which installer framework built a setup.exe, from the markers in its first 32 MB.
+fn setup_kind(setup: &Path) -> Option<SetupKind> {
+    use std::io::Read;
+    let mut head = Vec::new();
+    fs::File::open(setup).ok()?.take(32 << 20).read_to_end(&mut head).ok()?;
+    let has = |m: &[u8]| head.windows(m.len()).any(|w| w == m);
+    if has(b"Inno Setup") { Some(SetupKind::Inno) } else if has(b"Nullsoft") { Some(SetupKind::Nsis) } else { None }
+}
+
+/// Start an installer the way Explorer would (so its admin manifest gets the UAC prompt, which
+/// CreateProcess can't do), shown or hidden, and wait for it, calling `tick` every few seconds.
+/// Returns its exit code.
+#[cfg(windows)]
+fn run_installer(exe: &Path, args: &str, dir: &Path, show: bool, mut tick: impl FnMut()) -> Result<u32> {
+    use std::{ffi::OsStr, os::windows::ffi::OsStrExt};
+    use windows_sys::Win32::{
+        Foundation::{CloseHandle, ERROR_CANCELLED, GetLastError, WAIT_TIMEOUT},
+        System::Threading::{GetExitCodeProcess, WaitForSingleObject},
+        UI::Shell::{SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW},
+    };
+    let wide = |s: &OsStr| s.encode_wide().chain([0]).collect::<Vec<u16>>();
+    let (verb, file, params, cwd) = (wide(OsStr::new("open")), wide(exe.as_os_str()), wide(OsStr::new(args)), wide(dir.as_os_str()));
+    // SAFETY: plain C struct; every pointer set below outlives the call.
+    let mut info: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
+    info.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
+    info.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC;
+    info.lpVerb = verb.as_ptr();
+    info.lpFile = file.as_ptr();
+    info.lpParameters = params.as_ptr();
+    info.lpDirectory = cwd.as_ptr();
+    info.nShow = if show { 1 } else { 0 }; // SW_SHOWNORMAL / SW_HIDE
+    if unsafe { ShellExecuteExW(&mut info) } == 0 {
+        let e = unsafe { GetLastError() };
+        return Err(if e == ERROR_CANCELLED {
+            "The installer needs administrator permission and it was declined. Retry to ask again.".into()
+        } else {
+            format!("Couldn't start the installer (Windows error {e}).")
+        });
+    }
+    if info.hProcess.is_null() {
+        return Err("The installer started, but Hilt can't follow it. Use Choose game .exe when it finishes.".into());
+    }
+    let mut code = 0u32;
+    unsafe {
+        while WaitForSingleObject(info.hProcess, 3000) == WAIT_TIMEOUT {
+            tick();
+        }
+        GetExitCodeProcess(info.hProcess, &mut code);
+        CloseHandle(info.hProcess);
+    }
+    Ok(code)
+}
+#[cfg(not(windows))]
+fn run_installer(_: &Path, _: &str, _: &Path, _: bool, _: impl FnMut()) -> Result<u32> {
+    Err("Installing needs Windows.".into())
+}
+
 fn game_executable(root: &Path) -> Result<Option<PathBuf>> {
     let files = walk_files(root)?;
+    if let Some(exe) = gog_launch(&files) { return Ok(Some(exe)); }
     let mut dirs: Vec<_> = files
         .iter()
         .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")))
@@ -655,7 +910,7 @@ fn game_executable(root: &Path) -> Result<Option<PathBuf>> {
     for dir in dirs {
         let engine = detect::engine_of(dir);
         if let Some(exe) = detect::main_exe(dir, engine)
-            && files.contains(&exe)
+            && !is_setup(&exe) && files.contains(&exe)
         {
             if engine != detect::Engine::Unknown {
                 return Ok(Some(exe));
@@ -722,8 +977,15 @@ fn run_package(st: &Downloads, library: &AppState, job: &Job) -> Result<Option<S
         _ => job.folder.join("Files"),
     };
     fs::create_dir_all(&incoming).map_err(err)?;
-    if job.received < job.files.len() && job.engine == Engine::Idm {
-        idm_download(st, job, &incoming)?;
+    let direct = job.files.iter().all(|f| f.urls.first().is_some_and(|u| web_url(u)) && !f.name.to_ascii_lowercase().ends_with(".torrent"));
+    if let Some(archive) = &job.extracting_archive {
+        if !archive.components().all(|c| matches!(c, std::path::Component::Normal(_))) {
+            return Err("Invalid extraction checkpoint.".into());
+        }
+        return finish_progressive(st, library, job, &incoming, &incoming.join(archive), &cache);
+    }
+    if direct {
+        ddl::download(st, job, &incoming)?;
     } else if job.received < job.files.len() {
         let _ = st.edit(&job.id, |j| {
             j.detail = "Getting ready…".into();
@@ -777,7 +1039,8 @@ fn run_package(st: &Downloads, library: &AppState, job: &Job) -> Result<Option<S
             })?;
         }
     }
-    let mut archives: Vec<_> = walk_files(&incoming)?
+    let paths = if direct { job.files.iter().map(|f| incoming.join(&f.name)).collect() } else { walk_files(&incoming)? };
+    let mut archives: Vec<_> = paths
         .into_iter()
         .filter(|p| is_archive(p))
         .collect();
@@ -788,8 +1051,54 @@ fn run_package(st: &Downloads, library: &AppState, job: &Job) -> Result<Option<S
     } else {
         st.phase(&job.id, Stage::Extracting)?;
         if !game.exists() {
+            // Gate: every volume must exist on disk, be non-zero, and match its receipt size,
+            // before we hand the set to HatchZip. Part N (1-based) is in job.files[N-1].
+            // The receipt for file i sits at .part-{i+1}.done and records the expected size.
+            let files_dir = &incoming;
+            let bad_indices: Vec<usize> = archives
+                .iter()
+                .enumerate()
+                .filter_map(|(seq, vol_path)| {
+                    // Find which job.files entry corresponds to this volume by name.
+                    let vol_name = vol_path.file_name().unwrap_or_default().to_string_lossy();
+                    let (file_idx, _file) = job.files.iter().enumerate()
+                        .find(|(_, f)| f.name.eq_ignore_ascii_case(&*vol_name))
+                        .or_else(|| {
+                            // Also accept part01.rar == part1.rar equivalence by position.
+                            job.files.get(seq).map(|f| (seq, f))
+                        })?;
+                    let receipt_path = files_dir.join(format!(".part-{}.done", file_idx + 1));
+                    let expected: Option<u64> = fs::read(&receipt_path).ok()
+                        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+                        .and_then(|v| v["size"].as_u64());
+                    let actual = fs::metadata(vol_path).ok().map(|m| m.len()).unwrap_or(0);
+                    if actual == 0 || expected.is_some_and(|e| e != actual) {
+                        Some(file_idx + 1)
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            if !bad_indices.is_empty() {
+                let list: Vec<String> = bad_indices.iter().map(|n| n.to_string()).collect();
+                return Err(format!("PartsIncomplete: volumes {} are missing or the wrong size. Retry to re-download them.", list.join(", ")));
+            }
             let staging = job.folder.join("Unpacking");
             let hatch = HATCH.install(&cache)?;
+            // Keep legacy extractions in their original mode. HatchZip resumes with
+            // the same output directory and journal, including after a Hilt restart.
+            if let [archive] = archives.as_slice()
+                && archive.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("zip") || ext.eq_ignore_ascii_case("7z"))
+                && !staging.try_exists().map_err(err)?
+                && !archive.with_added_extension("hatchzip").try_exists().map_err(err)?
+            {
+                let relative = archive.strip_prefix(&incoming).map_err(err)?.to_owned();
+                st.edit(&job.id, |j| {
+                    j.extracting_archive = Some(relative);
+                    Ok(())
+                })?;
+                return finish_progressive(st, library, job, &incoming, archive, &cache);
+            }
             let out = hidden(
                 Command::new(hatch)
                     .args(["extract", "--keep-archive", "--quiet", "--output"])
@@ -809,9 +1118,43 @@ fn run_package(st: &Downloads, library: &AppState, job: &Job) -> Result<Option<S
         }
         &game
     };
+    finish_install(st, library, job, &incoming, root, &cache)
+}
+
+fn finish_progressive(st: &Downloads, library: &AppState, job: &Job, incoming: &Path, archive: &Path, cache: &Path) -> Result<Option<String>> {
+    let staging = job.folder.join("Unpacking");
+    let game = job.folder.join("Game");
+    st.phase(&job.id, Stage::Extracting)?;
+    if !game.try_exists().map_err(err)? {
+        if archive.try_exists().map_err(err)? || archive.with_added_extension("hatchzip").try_exists().map_err(err)? {
+            let hatch = HATCH.install(cache)?;
+            st.edit(&job.id, |j| {
+                j.detail = "Extracting and freeing archive space...".into();
+                Ok(())
+            })?;
+            let out = hidden(Command::new(hatch)
+                .args(["extract", "--yes", "--verify-first", "--quiet", "--output"])
+                .arg(&staging).arg(archive))
+                .stdin(Stdio::null()).output().map_err(err)?;
+            if !out.status.success() {
+                return Err(format!("HatchZip: {}", String::from_utf8_lossy(&out.stderr).trim()));
+            }
+        }
+        // HatchZip removes the archive after completion. A restart can land
+        // between that removal and this same-volume publication of the game.
+        fs::rename(&staging, &game).map_err(err)?;
+    }
+    finish_install(st, library, job, incoming, &game, cache)
+}
+
+fn finish_install(st: &Downloads, library: &AppState, job: &Job, incoming: &Path, root: &Path, cache: &Path) -> Result<Option<String>> {
+    if root == job.folder.join("Game") {
+        place_extras(&job.files, incoming, root)?;
+    }
+    let exe = installed_exe(st, job, root, cache)?;
     st.phase(&job.id, Stage::Importing)?;
-    game_executable(root)?
-        .map(|exe| register_game(library, exe, Some(job.name.clone()), false))
+    exe
+        .map(|exe| register_game(library, exe, Some(game_title(&job.name)), false))
         .transpose()
 }
 
@@ -844,6 +1187,95 @@ mod tests {
     }
 
     #[test]
+    fn gog_install_uses_primary_game_and_rejects_setup_as_launcher() {
+        let root = tempfile::tempdir().unwrap();
+        let setup = root.path().join("setup_limbo_3.0.exe");
+        fs::write(&setup, b"fixture").unwrap();
+        assert_eq!(source_installer(root.path()).unwrap(), Some(setup));
+        assert!(game_executable(root.path()).unwrap().is_none());
+        let game = root.path().join("LIMBO.exe");
+        fs::write(&game, b"fixture").unwrap();
+        fs::write(root.path().join("Settings.exe"), b"fixture").unwrap();
+        fs::write(root.path().join("goggame-1.info"), br#"{"playTasks":[{"type":"FileTask","path":"Settings.exe"},{"type":"FileTask","isPrimary":true,"path":"LIMBO.exe"}]}"#).unwrap();
+        assert_eq!(game_executable(root.path()).unwrap(), Some(game));
+    }
+
+    #[test]
+    #[ignore = "set HILT_INNO_FIXTURE to an Inno installer containing Game.exe"]
+    fn offline_installer_to_library() {
+        let root = tempfile::tempdir().unwrap();
+        let st = Downloads::load(root.path().join("downloads")).unwrap();
+        let library = AppState::load(root.path().join("library")).unwrap();
+        let file = DownloadFile { name: "setup_fixture.exe".into(), urls: vec!["https://example.test/setup.exe".into()], referer: None };
+        enqueue(&st, "Offline fixture", vec![], vec![file], root.path().to_owned(), Engine::Hilt, true).unwrap();
+        let mut job = st.jobs.lock().unwrap()[0].clone();
+        job.received = 1;
+        let incoming = job.folder.join("Files");
+        fs::create_dir_all(&incoming).unwrap();
+        fs::copy(std::env::var_os("HILT_INNO_FIXTURE").unwrap(), incoming.join("setup_fixture.exe")).unwrap();
+        let id = run(&st, &library, &job).unwrap().unwrap();
+        let exe = library.game(&id).unwrap().exe;
+        assert!(exe.starts_with(job.folder.join("Installed")));
+        assert_eq!(exe.file_name().unwrap(), "Game.exe");
+        assert_eq!(run(&st, &library, &job).unwrap(), Some(id));
+        assert_eq!(library.games().len(), 1);
+    }
+
+    #[test]
+    fn cleanup_keeps_the_game_and_drops_download_scratch() {
+        let root = tempfile::tempdir().unwrap();
+        let f = root.path();
+        for d in ["Files", "Game/redist", "Installed/bin", "Unpacking", ".tmpAbc", "Saves"] { fs::create_dir_all(f.join(d)).unwrap(); }
+        fs::write(f.join("Files/game.part1.rar"), vec![0u8; 2 << 20]).unwrap();
+        fs::write(f.join("Game/setup.exe"), b"x").unwrap();
+        fs::write(f.join("Installed/bin/Game.exe"), b"x").unwrap();
+        fs::write(f.join("Installed/x.aria2"), b"x").unwrap();
+        fs::write(f.join("Saves/slot1"), b"x").unwrap();
+        let freed = clean_job(f, &f.join("Installed/bin/Game.exe"));
+        assert!(freed >= 2 << 20);
+        assert_eq!(freed_note(freed), "Freed 2 MB of download files.");
+        assert!(f.join("Installed/bin/Game.exe").exists() && f.join("Saves/slot1").exists());
+        for gone in ["Files", "Game", "Unpacking", ".tmpAbc", "Installed/x.aria2"] { assert!(!f.join(gone).exists(), "{gone}"); }
+
+        // Portable game straight from Files: Files stays, only its bookkeeping goes.
+        let root = tempfile::tempdir().unwrap();
+        let f = root.path();
+        fs::create_dir_all(f.join("Files/Game")).unwrap();
+        fs::write(f.join("Files/Game/Game.exe"), b"x").unwrap();
+        fs::write(f.join("Files/.part-1.done"), b"{}").unwrap();
+        clean_job(f, &f.join("Files/Game/Game.exe"));
+        assert!(f.join("Files/Game/Game.exe").exists() && !f.join("Files/.part-1.done").exists());
+    }
+
+    #[test]
+    fn repack_extras_go_next_to_setup() {
+        let root = tempfile::tempdir().unwrap();
+        let (incoming, game) = (root.path().join("Files"), root.path().join("Game"));
+        fs::create_dir_all(game.join("Repack")).unwrap();
+        fs::create_dir_all(&incoming).unwrap();
+        fs::write(game.join("Repack/setup.exe"), b"x").unwrap();
+        fs::write(incoming.join("fg-selective-english.bin"), b"bin").unwrap();
+        fs::write(incoming.join("Game.part1.rar"), b"rar").unwrap();
+        let f = |n: &str| DownloadFile { name: n.into(), urls: vec![], referer: None };
+        place_extras(&[f("Game.part1.rar"), f("fg-selective-english.bin"), f("fg-missing.bin")], &incoming, &game).unwrap();
+        assert_eq!(fs::read(game.join("Repack/fg-selective-english.bin")).unwrap(), b"bin");
+        assert!(incoming.join("fg-selective-english.bin").is_file());
+        assert!(!game.join("Repack/Game.part1.rar").exists());
+    }
+
+    #[test]
+    fn installer_kinds() {
+        let root = tempfile::tempdir().unwrap();
+        let p = root.path().join("setup.exe");
+        fs::write(&p, b"MZ....Inno Setup Setup Data (6.2.0)....").unwrap();
+        assert_eq!(setup_kind(&p), Some(SetupKind::Inno));
+        fs::write(&p, b"MZ....Nullsoft Install System v3.08").unwrap();
+        assert_eq!(setup_kind(&p), Some(SetupKind::Nsis));
+        fs::write(&p, b"MZ....").unwrap();
+        assert_eq!(setup_kind(&p), None);
+    }
+
+    #[test]
     fn setup_only_needs_installed_exe() {
         let root = tempfile::tempdir().unwrap();
         fs::write(root.path().join("setup.exe"), b"fixture").unwrap();
@@ -851,6 +1283,45 @@ mod tests {
         fs::create_dir(&redist).unwrap();
         fs::write(redist.join("helper.exe"), b"fixture").unwrap();
         assert_eq!(game_executable(root.path()).unwrap(), None);
+    }
+
+    #[test]
+    #[ignore = "uses the pinned HatchZip release"]
+    fn progressive_zip_resumes_after_archive_removal() {
+        use zip::{ZipWriter, write::SimpleFileOptions};
+        let root = tempfile::tempdir().unwrap();
+        let queue = root.path().join("downloads");
+        let st = Downloads::load(queue.clone()).unwrap();
+        let library = AppState::load(root.path().join("library")).unwrap();
+        let file = DownloadFile {
+            name: "fixture.zip".into(), urls: vec!["https://example.invalid/fixture.zip".into()], referer: None,
+        };
+        enqueue(&st, "Fixture", vec![], vec![file.clone()], root.path().to_owned(), Engine::Hilt, false).unwrap();
+        let job = st.jobs.lock().unwrap()[0].clone();
+        let incoming = job.folder.join("Files");
+        fs::create_dir(&incoming).unwrap();
+        let archive = incoming.join(&file.name);
+        let mut zip = ZipWriter::new(fs::File::create(&archive).unwrap());
+        zip.start_file("Portable/Game.exe", SimpleFileOptions::default()).unwrap();
+        zip.write_all(b"portable fixture").unwrap();
+        drop(zip.finish().unwrap());
+        let receipt = serde_json::json!({
+            "name": file.name, "size": archive.metadata().unwrap().len(),
+            "source": file.urls, "direct": file.urls[0]
+        });
+        fs::write(incoming.join(".part-1.done"), receipt.to_string()).unwrap();
+        run(&st, &library, &job).unwrap().unwrap();
+        assert!(!archive.exists());
+        let game = job.folder.join("Game");
+        assert_eq!(fs::read(game.join("Portable/Game.exe")).unwrap(), b"portable fixture");
+        // Simulate stopping after HatchZip removed the archive, before Hilt published Game.
+        fs::rename(&game, job.folder.join("Unpacking")).unwrap();
+        drop(st);
+        let st = Downloads::load(queue).unwrap();
+        let resumed = st.jobs.lock().unwrap()[0].clone();
+        assert_eq!(resumed.extracting_archive.as_deref(), Some(Path::new("fixture.zip")));
+        run(&st, &library, &resumed).unwrap().unwrap();
+        assert_eq!(fs::read(game.join("Portable/Game.exe")).unwrap(), b"portable fixture");
     }
 
     #[test]
@@ -866,6 +1337,7 @@ mod tests {
         let server = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let url = format!("http://{}/game.zip", server.local_addr().unwrap());
         let serving = thread::spawn(move || {
+            for _ in 0..4 {
             let (mut stream, _) = server.accept().unwrap();
             let mut headers = BufReader::new(&stream);
             loop {
@@ -881,7 +1353,8 @@ mod tests {
                 bytes.len()
             )
             .unwrap();
-            stream.write_all(&bytes).unwrap();
+            let _ = stream.write_all(&bytes);
+            }
         });
         let st = Downloads::load(root.path().join("downloads")).unwrap();
         let library = AppState::load(root.path().join("library")).unwrap();
@@ -896,6 +1369,7 @@ mod tests {
             }],
             stage: Stage::Preparing,
             moving_to:None,
+            extracting_archive: None,
             packages: Vec::new(),
             scores: Vec::new(),
             selected: None,
@@ -905,6 +1379,7 @@ mod tests {
             game: None,
             engine: Engine::Hilt,
             idm_sent: false,
+            silent: false,
             progress: Progress::default(),
         };
         st.jobs.lock().unwrap().push(job.clone());
@@ -986,70 +1461,13 @@ pub fn idm_exe() -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
-/// Hand the files to IDM (its documented command line: /d URL /p folder /f name /n /a, then /s),
-/// then wait until each file sits finished in the folder. Extraction and the library step
-/// carry on in Hilt as usual.
-fn idm_download(st: &Downloads, job: &Job, incoming: &Path) -> Result<()> {
-    let idm = idm_exe().ok_or("Internet Download Manager isn't installed.")?;
-    st.phase(&job.id, Stage::Downloading)?;
-    if !job.idm_sent {
-        for file in &job.files {
-            let file = unlock(file)?;
-            let mut cmd = Command::new(&idm);
-            cmd.arg("/d").arg(&file.urls[0]).arg("/p").arg(incoming).arg("/f").arg(&file.name).args(["/n", "/a"]);
-            if let Some(r) = &file.referer {
-                cmd.arg("/r").arg(r);
-            }
-            let ok = cmd.status().map_err(|e| format!("Couldn't start IDM: {e}"))?;
-            if !ok.success() {
-                return Err("IDM refused the link.".into());
-            }
-        }
-        Command::new(&idm).arg("/s").spawn().map_err(|e| format!("Couldn't start IDM: {e}"))?;
-        // IDM lists every download it accepts under HKCU\Software\DownloadManager\<n> (Url0).
-        // Some IDM installs ignore command-line links; don't wait forever on those.
-        let wanted: Vec<String> = job.files.iter().filter_map(|f| unlock(f).ok().map(|u| u.urls[0].clone())).collect();
-        let mut accepted = false;
-        for _ in 0..20 {
-            if wanted.iter().all(|u| idm_has(u)) {
-                accepted = true;
-                break;
-            }
-            thread::sleep(std::time::Duration::from_millis(500));
-        }
-        if !accepted {
-            return Err("IDM didn't accept the link (it isn't in IDM's list). Check that IDM is running and not showing a dialog, or switch \"Download with\" to Hilt.".into());
-        }
-        st.edit(&job.id, |j| {
-            j.idm_sent = true;
-            j.detail = "Downloading in Internet Download Manager.".into();
-            Ok(())
-        })?;
+#[cfg(test)]
+mod title_tests {
+    #[test]
+    fn release_labels_come_off() {
+        assert_eq!(super::game_title("Hollow Knight: Silksong – v1.0.28324"), "Hollow Knight: Silksong");
+        assert_eq!(super::game_title("Stardew Valley Free Download (v1.6.15)"), "Stardew Valley");
+        assert_eq!(super::game_title("Far Cry 3 [FitGirl Repack]"), "Far Cry 3");
+        assert_eq!(super::game_title("Portal 2"), "Portal 2");
     }
-    let mut last: Vec<u64> = Vec::new();
-    loop {
-        let sizes: Vec<u64> = job.files.iter().map(|f| fs::metadata(incoming.join(&f.name)).map(|m| m.len()).unwrap_or(0)).collect();
-        let present = sizes.iter().filter(|&&n| n > 0).count();
-        {
-            let mut jobs = st.jobs.lock().unwrap();
-            let Some(j) = jobs.iter_mut().find(|j| j.id == job.id) else { return Err("Removed".into()) };
-            if j.stage == Stage::Pausing {
-                return Err("Paused".into());
-            }
-            j.progress = Progress { done: sizes.iter().sum(), ..Default::default() };
-            j.received = present.min(job.files.len().saturating_sub(1));
-        }
-        // IDM builds the file in its temp folder and moves it here when done; a size that
-        // holds still across two checks means the move finished.
-        if present == job.files.len() && sizes == last {
-            break;
-        }
-        last = sizes;
-        thread::sleep(std::time::Duration::from_secs(3));
-    }
-    st.edit(&job.id, |j| {
-        j.received = j.files.len();
-        j.detail.clear();
-        Ok(())
-    })
 }

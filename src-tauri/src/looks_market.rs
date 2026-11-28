@@ -326,8 +326,10 @@ fn ensure_reshade(st: &AppState, g: &GameProfile, say: &dyn Fn(&str)) -> Res<Opt
     let state_path = st.state_path(&g.id);
     let mut state = DeployState::load(&state_path).map_err(|e| e.to_string())?;
     let backups = st.backups(&g.id);
-    reshade::install(&Deployer { game_dir: &g.dir, backup_root: &backups }, &mut state, &dll, dll_name).map_err(|e| e.to_string())?;
+    // Save even on failure: a reinstall uninstalls first, so the folder may already have changed.
+    let done = reshade::install(&Deployer { game_dir: &g.dir, backup_root: &backups }, &mut state, &dll, dll_name);
     state.save(&state_path).map_err(|e| e.to_string())?;
+    done.map_err(|e| e.to_string())?;
     Ok(Some(dll_name.to_string()))
 }
 
