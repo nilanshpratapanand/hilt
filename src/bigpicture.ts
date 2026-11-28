@@ -32,6 +32,7 @@ const heldSince = new Map<string, number>();
 const lastPress = new Map<string, number>();
 let prevButtons: boolean[] = [];
 let controllerGone = false;
+let browserPads = 0; // pads the web view itself can see (what actually drives navigation)
 
 export function bigPictureOpen(): boolean {
   return !!root;
@@ -164,6 +165,7 @@ function draw(keep?: string) {
               .join('')
           : '<li class="bp-empty">No controller detected.</li>'
       }</ul>
+      <p class="bp-empty">${browserPads ? `${browserPads} pad${browserPads > 1 ? 's' : ''} reaching Hilt. Press a button on the pad to use it.` : 'No pad is reaching Hilt yet. Press a button on the pad; Windows only shares it with an app after the first press.'}</p>
       <div class="bp-actions"><button class="bp-btn" data-bp="rescan">${icon('refresh', 26)}<span>Rescan controllers</span></button></div>`;
   }
   root.innerHTML = `
@@ -343,11 +345,21 @@ async function refreshPads() {
 function loop() {
   raf = requestAnimationFrame(loop);
   const now = performance.now();
-  const pad = Array.from(navigator.getGamepads?.() ?? []).find((p) => p && p.connected);
-  if (!pad) {
+  // x360ce can expose several virtual pads (Controller 1 idle, Controller 2 real), so read every connected
+  // pad and combine them instead of trusting the first one.
+  const live = Array.from(navigator.getGamepads?.() ?? []).filter((p): p is Gamepad => !!p && p.connected);
+  if (live.length !== browserPads) {
+    browserPads = live.length;
+    if (screen === 'controllers') draw();
+  }
+  if (!live.length) {
     prevButtons = [];
     return;
   }
+  const pad = {
+    buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: live.some((p) => !!p.buttons[i]?.pressed) })),
+    axes: [0, 1].map((i) => live.map((p) => p.axes[i] ?? 0).reduce((a, v) => (Math.abs(v) > Math.abs(a) ? v : a), 0)),
+  };
   const down = (name: string, isDown: boolean, act: Dir | 'a' | 'b', repeat: boolean) => {
     if (!isDown) {
       heldSince.delete(name);
