@@ -170,3 +170,9 @@ pub fn controllers_open_engine() -> Result<(), String> {
         .map(|_| ())
         .map_err(|e| format!("Could not start x360ce: {e}"))
 }
+
+/// True when Hilt was started with --big-picture (the Big Picture shortcut).
+#[tauri::command]
+pub fn launch_flags() -> bool {
+    std::env::args().any(|a| a == "--big-picture")
+}

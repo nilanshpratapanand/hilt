@@ -27,7 +27,7 @@ mod saves;
 mod uninstall;
 mod unlock;
 
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 
 pub use overlay::standalone as run_overlay;
 pub fn import_source_file(path: &std::path::Path) -> Result<String,String> {
@@ -35,7 +35,10 @@ pub fn import_source_file(path: &std::path::Path) -> Result<String,String> {
 }
 pub fn run() {
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            if args.iter().any(|a| a == "--big-picture") {
+                let _ = app.emit("big-picture", ());
+            }
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.unminimize();
                 let _ = window.show();
@@ -60,6 +63,7 @@ pub fn run() {
             controllers::controllers_status,
             controllers::controllers_rescan,
             controllers::controllers_open_engine,
+            controllers::launch_flags,
             overlay::overlay_action,
             overlay::overlay_status,
             overlay::desktop_preview,

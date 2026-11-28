@@ -10,6 +10,7 @@ import { open } from '@tauri-apps/plugin-dialog';
 import { api, type Art, type CheatRow, type CheatState, type Detected, type DetectSource, type Engine, type FoundArchive, type GameView, type Group, type ModView, type Overview, type ReshadeView } from './api';
 import { icon, mark, type IconName } from './icons';
 import { mountControllers } from './controllers';
+import { initBigPicture, openBigPicture } from './bigpicture';
 import { initMarket, installReshade, marketClick, marketHtml } from './looks-market';
 import './cheat-reports.css';
 import './motion.css';
@@ -677,6 +678,7 @@ function renderSidebar() {
       <button class="side-link ${S.page.kind === 'downloads' ? 'active' : ''}" data-action="downloads">${icon('download', 21)}<span>Downloads</span></button>
       <button class="side-link ${S.page.kind === 'overlay' ? 'active' : ''}" data-action="overlay">${icon('layers', 21)}<span>Overlay settings</span></button>
       <button class="side-link ${S.page.kind === 'controllers' ? 'active' : ''}" data-action="controllers">${icon('gamepad', 21)}<span>Controllers</span></button>
+      <button class="side-link" data-action="bigpicture" title="Full-screen, controller-first mode (F11)">${icon('play', 21)}<span>Big Picture</span></button>
       <button class="side-link ${S.page.kind === 'assist' ? 'active' : ''}" data-action="assist-library">${icon('zap', 21)}<span>Cheat library</span></button>
       <button class="side-link" data-action="add-game">${icon('plus', 21)}<span>Add game</span></button>
     </nav>
@@ -1869,6 +1871,7 @@ document.addEventListener('click', async (e) => {
       return go({ kind: 'downloads' });
     case 'overlay': return go({ kind: 'overlay' });
     case 'controllers': return go({ kind: 'controllers' });
+    case 'bigpicture': return void openBigPicture();
     case 'library-filter':
       S.libraryFilter=el.dataset.id??'all';return render();
     case 'assist-library':
@@ -2095,6 +2098,17 @@ initMarket(() => {
   if (S.page.kind === 'game' && S.tab === 'looks') render();
 });
 void listen('downloads-updated', downloadsChanged);
+initBigPicture({
+  overview: () => S.overview,
+  art: async (id) => {
+    if (!S.art[id]) S.art[id] = await api.gameArt(id).catch(() => ({ wallpaper: null, logo: null, cover: null, header: null }));
+    return S.art[id]!;
+  },
+  refresh: loadOverview,
+  toast,
+});
+void listen('big-picture', () => void openBigPicture());
+
 void listen<Parameters<typeof captureDownload>[0]>('download-link', async ({payload}) => {
   captureDownload(payload);
   await go({kind:'downloads'});
@@ -2108,6 +2122,7 @@ void listen<Parameters<typeof captureDownload>[0]>('download-link', async ({payl
     toast(errText(e), 'error');
   }
   render();
+  invoke<boolean>('launch_flags').then((on) => { if (on) void openBigPicture(); }).catch(() => {});
   if (!S.overview.games.length) void detect();
   // Fetch artwork for the library cards in the background.
   for (const g of S.overview.games) {
