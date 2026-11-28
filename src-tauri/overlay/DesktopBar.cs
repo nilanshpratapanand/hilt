@@ -69,6 +69,7 @@ internal sealed class DesktopBar : Form
         Muted = Readable(Mix(BackColor, Ink, .72), BackColor);
         Green = Readable(ColorTranslator.FromHtml(host.Pref.AccentColor), BackColor);
         menu.ShowImageMargin = false;
+        Ui.StyleMenu(menu);
     }
     static double Light(Color c)
     {

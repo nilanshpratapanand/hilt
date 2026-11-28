@@ -109,6 +109,65 @@ internal static class Ui
         {
         }
     }
+    // Dark look for the bar's right-click and chip menus (the stock one is plain white).
+    internal sealed class MenuColors : ProfessionalColorTable
+    {
+        public override Color ToolStripDropDownBackground { get { return Card; } }
+        public override Color MenuBorder { get { return Line; } }
+        public override Color MenuItemBorder { get { return Hover; } }
+        public override Color MenuItemSelected { get { return Hover; } }
+        public override Color MenuItemSelectedGradientBegin { get { return Hover; } }
+        public override Color MenuItemSelectedGradientEnd { get { return Hover; } }
+        public override Color ImageMarginGradientBegin { get { return Card; } }
+        public override Color ImageMarginGradientMiddle { get { return Card; } }
+        public override Color ImageMarginGradientEnd { get { return Card; } }
+        public override Color SeparatorDark { get { return Line; } }
+        public override Color SeparatorLight { get { return Line; } }
+    }
+    internal sealed class MenuRenderer : ToolStripProfessionalRenderer
+    {
+        internal MenuRenderer() : base(new MenuColors()) { RoundedEdges = false; }
+        protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e)
+        {
+            using (var b = new SolidBrush(Card))
+                e.Graphics.FillRectangle(b, e.AffectedBounds);
+        }
+        protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
+        {
+            using (var pen = new Pen(Line))
+                e.Graphics.DrawRectangle(pen, 0, 0, e.ToolStrip.Width - 1, e.ToolStrip.Height - 1);
+        }
+        protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
+        {
+            if (!e.Item.Selected || !e.Item.Enabled)
+                return;
+            Smooth(e.Graphics);
+            Fill(e.Graphics, new RectangleF(3, 1, e.Item.Width - 6, e.Item.Height - 2), 5, Hover, Color.Transparent);
+        }
+        protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
+        {
+            e.TextColor = e.Item.Enabled ? Ink : Muted;
+            base.OnRenderItemText(e);
+        }
+        protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e)
+        {
+            e.ArrowColor = Muted;
+            base.OnRenderArrow(e);
+        }
+        protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)
+        {
+            using (var pen = new Pen(Line))
+                e.Graphics.DrawLine(pen, 8, e.Item.Height / 2, e.Item.Width - 8, e.Item.Height / 2);
+        }
+    }
+    internal static void StyleMenu(ContextMenuStrip m)
+    {
+        m.Renderer = new MenuRenderer();
+        m.BackColor = Card;
+        m.ForeColor = Ink;
+        m.Font = F(9.5f, false);
+        m.Opened += delegate { DarkWindow(m.Handle); };
+    }
     // A vertical stack that resizes its children to its width.
     internal static FlowLayoutPanel Column(Control parent)
     {
