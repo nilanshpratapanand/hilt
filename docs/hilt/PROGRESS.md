@@ -54,3 +54,8 @@ Verification: cargo test -p hilt-core --locked --offline archive exit 0, 7 passe
 Not covered: Windows junction/reparse points on extraction targets, case-colliding entry names, RAR, and a streaming 7z size check before decompression (7z limits are enforced while writing). Default limits are untuned guesses, not measured. No real archive from a provider was tried.
 
 Next eligible substeps: (a) discovery fixtures and edition ambiguity tests, (b) case-collision and reparse-point checks in extraction, (c) dry-run plan and versioned journal for deploy.rs (Phase 2 start; ledger says it needs fault injection at each durable step).
+
+
+## 2026-11-29 - Correction and slice 2 (extraction hardening)
+
+Correction to the entry above: core/ is its own git repository (remote hilt-core, branch master), which is why the outer .gitignore lists it. Commits for core work go there, not in this repo. Commit b2ae3fb in hilt-core: bounded extraction (7 tests). Commit 2fe6b9c in hilt-core: case-only duplicate entries and junction targets rejected (2 more tests). cargo test -p hilt-core --locked --offline archive exit 0, 9 passed. The core repo has other uncommitted work from earlier sessions (catalog, reshade, looks, memory, process); it was left alone.
