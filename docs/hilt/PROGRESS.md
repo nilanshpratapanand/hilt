@@ -59,3 +59,20 @@ Next eligible substeps: (a) discovery fixtures and edition ambiguity tests, (b) 
 ## 2026-11-29 - Correction and slice 2 (extraction hardening)
 
 Correction to the entry above: core/ is its own git repository (remote hilt-core, branch master), which is why the outer .gitignore lists it. Commits for core work go there, not in this repo. Commit b2ae3fb in hilt-core: bounded extraction (7 tests). Commit 2fe6b9c in hilt-core: case-only duplicate entries and junction targets rejected (2 more tests). cargo test -p hilt-core --locked --offline archive exit 0, 9 passed. The core repo has other uncommitted work from earlier sessions (catalog, reshade, looks, memory, process); it was left alone.
+
+## 2026-11-29 - MVP: dry-run plan, write-ahead install journal, crash recovery
+
+Scope: the smallest slice of spec Phase 2 that makes install safe. Not the full Phase 2 design (no SQLite registry, no content-addressed store, no uninstall journal, no disk-space check).
+
+Behavior (core/src/deploy.rs, hilt-core commit eb4168b):
+- plan(): dry run returning file count, bytes, folders to create, conflicts and blockers. Changes nothing.
+- install(): backs up every file it will replace (SHA-256 recorded), writes _journal.json atomically, then writes files. Any failure undoes via the same code path as recovery.
+- recover(state): if the saved state already lists the journal's mod, the install committed and the journal is dropped. Otherwise it is undone: originals restored only if the backup hash still matches (a changed backup is reported and left alone), new files and new folders removed. Safe to run twice. Garbage journal: error, nothing changed.
+- Commit point is the caller saving DeployState. uninstall() removes its own mod's leftover journal so it can never be mistaken for an unfinished install.
+- App: recover_installs command runs at startup (skipped for a running game) and toasts the result (app commit 70e37b4).
+
+Verification: cargo test -p hilt-core --locked --offline exit 0, 85 passed 1 ignored. cargo test --workspace --locked --offline -- --skip real_game exit 0 (desktop 66 passed 15 ignored). tsc --noEmit exit 0. New tests: crash injected (panic, so no in-process cleanup) before each of 3 file writes gives a byte-identical folder; crash after all writes but before state save; committed journal dropped; tampered backup not copied over; garbage journal; stale journal after uninstall; dry run changes nothing. Pinned exe rebuilt (update-pin exit 0, 10.8 MB) and Hilt started.
+
+Not verified: a real process kill (the tests simulate it with a panic), real-game install with the new journal (the real_game test was skipped), the startup toast in the running app, uninstall interrupted mid-way (it can be re-run; no journal yet), disk-full and permission-error fault injection, power loss (the journal write is atomic-rename but not fsync-proven), concurrent writers.
+
+Next eligible: uninstall journal, disk-space precondition, discovery fixtures, RAR/OIV inspection, SQLite registry.
