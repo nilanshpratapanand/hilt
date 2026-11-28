@@ -33,3 +33,24 @@ Release packaging: the first npm.cmd run tauri -- build failed (exit 1) when Car
 Audit commit cfc1597. Fix commit 66bd707. Two ordinary Hilt processes were running from the same release executable. A second process that failed to acquire manager.lock retained a read-only queue for its lifetime. The desktop now registers Tauri's single-instance plugin before startup workers and restores the main window on a forwarded launch. The queue still enforces its exclusive file lock.
 
 Verification on Windows: cargo test --workspace --locked --offline -- --skip real_game exited 0 (137 passed, 15 ignored, one real-game test filtered). The isolated release build exited 0 and produced a 3.91 MiB NSIS bundle. Two launches of the built executable each delivered WM_COPYDATA to a simulated first-instance window and exited 0. The smoke test verifies forwarding and duplicate exit. Visual focus and a full game download were not exercised. Existing sessions continued running the earlier executable.
+
+## 2026-11-29 - Integration of HILT_MASTER_IMPLEMENTATION.md; Phase 1 slice 1 (bounded extraction)
+
+Spec re-read in full. It is already tracked in the repo root, so the plan was integrated by continuing the existing ledger instead of restarting Phase 0.
+
+Status against the spec:
+
+| Spec phase | State | Evidence |
+| --- | --- | --- |
+| 0 Audit and research | Mostly done, gate still open | Baseline, UPSTREAM.md, COMPATIBILITY.md, ARCHITECTURE.md, threat model (entries above). Open: isolated desktop benchmark (needs a per-process profile root or a disposable Windows user), per-game matrix for RE2, GTA V, Skyrim SE and Cyberpunk is mostly unresearched, provider feasibility matrix. |
+| 1 Discovery and packages | Started | Steam/Epic readers in core/src/detect.rs exist (audit coverage still to do). Archive safety slice below. RAR, OIV and manifest schema not started. |
+| 2 Transactional deployment | Not started on the new design | Existing deploy.rs has in-memory rollback with fixture test. SQLite registry, journal and CAS are not built. |
+| 3 to 11 | Not started | Existing unrelated work (controllers, Big Picture, overlay, downloads, cheats) predates or sits outside the spec phases. |
+
+Slice: core/src/archive.rs now takes a Limits budget (default 50,000 files, 8 GiB per file, 32 GiB total, depth 40). Bytes are counted as they are written, not from sizes the archive declares. Any failure removes every file and folder that call created. ZIP symlink entries are rejected.
+
+Verification: cargo test -p hilt-core --locked --offline archive exit 0, 7 passed (5 new: entry count, size bomb by per-file and total budget, depth, 7z budget, ZIP symlink). cargo test --workspace --locked --offline -- --skip real_game exit 0: desktop 66 passed 15 ignored, core 76 passed 1 ignored, real-game test filtered out. Code commit c2f9c15.
+
+Not covered: Windows junction/reparse points on extraction targets, case-colliding entry names, RAR, and a streaming 7z size check before decompression (7z limits are enforced while writing). Default limits are untuned guesses, not measured. No real archive from a provider was tried.
+
+Next eligible substeps: (a) discovery fixtures and edition ambiguity tests, (b) case-collision and reparse-point checks in extraction, (c) dry-run plan and versioned journal for deploy.rs (Phase 2 start; ledger says it needs fault injection at each durable step).
