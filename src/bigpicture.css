@@ -73,3 +73,7 @@
 .bp-hints { grid-column: 2; display: flex; justify-content: flex-end; align-items: center; gap: 28px; padding: 14px 56px 22px; color: var(--muted); font-size: 16px; }
 .bp-hints kbd { display: inline-grid; place-items: center; min-width: 30px; height: 30px; padding: 0 8px; margin-right: 8px; border-radius: 999px; background: var(--panel-3); color: var(--text); font: 800 14px inherit; }
 .bp-gone { display: inline-flex; align-items: center; gap: 8px; margin-right: auto; color: var(--warn); }
+
+.bp-search { display: inline-flex; align-items: center; gap: 12px; margin: 0 0 22px; padding: 12px 20px; min-width: 340px; border: 0; border-radius: 14px; background: rgba(255,255,255,.07); color: var(--muted); font: inherit; font-size: 20px; text-align: left; }
+.bp-search span { flex: 1; color: var(--text, #eef1f7); }
+.bp-search kbd { padding: 1px 8px; border-radius: 6px; background: rgba(255,255,255,.14); font: inherit; font-size: 14px; }

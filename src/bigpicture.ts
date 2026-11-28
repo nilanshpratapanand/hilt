@@ -3,6 +3,8 @@ import { api, type Art, type GameView, type Overview } from './api';
 import { controllerStatus, rescanControllers, trackPads, type ControllerState } from './controllers';
 import { icon } from './icons';
 import { onPad, onPadCount, padCount, type PadAction } from './padinput';
+import { play } from './sfx';
+import { keyboardOpen, openKeyboard, padKeysHandle } from './padkeys';
 import './bigpicture.css';
 
 /** What Big Picture needs from the rest of the app. */
@@ -63,7 +65,36 @@ export function initBigPicture(d: BigPictureDeps) {
   });
 }
 
+let query = '';
+let searchBox: HTMLInputElement | null = null;
+
+/** Opens the on-screen keyboard on a hidden box and filters the library as it is typed into. */
+function openSearch() {
+  if (!root || screen !== 'library') return;
+  searchBox = document.createElement('input');
+  searchBox.type = 'search';
+  searchBox.placeholder = 'Search games';
+  searchBox.value = query;
+  searchBox.style.cssText = 'position:fixed;opacity:0;pointer-events:none;left:-999px';
+  root.appendChild(searchBox);
+  const box = searchBox;
+  box.addEventListener('input', () => {
+    query = box.value;
+    draw();
+  });
+  openKeyboard(box);
+}
+
 function onPadAction(a: PadAction) {
+  if (padKeysHandle(a)) {
+    if (!keyboardOpen() && searchBox) {
+      searchBox.remove();
+      searchBox = null;
+      root?.querySelector<HTMLElement>('[data-bp="search"]')?.focus();
+    }
+    return;
+  }
+  if (a === 'y' && screen === 'library') return openSearch();
   if (a === 'lb') switchTab(-1);
   else if (a === 'rb') switchTab(1);
   else if (a === 'up' || a === 'down' || a === 'left' || a === 'right' || a === 'a' || a === 'b') press(a);
@@ -118,9 +149,13 @@ function draw(keep?: string) {
     `<button class="bp-rail-item ${screen === id ? 'on' : ''}" data-bp="rail" data-go="${id}">${icon(ic, 30)}<span>${label}</span></button>`;
   let body = '';
   if (screen === 'library') {
-    body = `<h1>Library</h1>${
-      games.length
-        ? `<div class="bp-grid">${games
+    const q = query.trim().toLowerCase();
+    const shown = q ? games.filter((g) => g.name.toLowerCase().includes(q)) : games;
+    body = `<h1>Library</h1><button class="bp-search" data-bp="search">${icon('search', 22)}<span>${
+      query ? esc(query) : 'Search games'
+    }</span><kbd>Y</kbd></button>${
+      shown.length
+        ? `<div class="bp-grid">${shown
             .map(
               (g) => `<button class="bp-card" data-bp="game" data-id="${esc(g.id)}">
           <span class="bp-card-art" data-art="${esc(g.id)}"><span class="bp-mono">${esc(g.name.slice(0, 1).toUpperCase())}</span></span>
@@ -129,7 +164,7 @@ function draw(keep?: string) {
         </button>`,
             )
             .join('')}</div>`
-        : '<p class="bp-empty">No games yet. Add a game in desktop mode, then come back.</p>'
+        : `<p class="bp-empty">${games.length ? 'No game matches that search.' : 'No games yet. Add a game in desktop mode, then come back.'}</p>`
     }`;
   } else if (screen === 'game') {
     const g = games.find((x) => x.id === gameId);
@@ -255,14 +290,21 @@ function move(dir: Dir) {
       best = el;
     }
   }
-  if (best) focusEl(best);
+  if (best) {
+    focusEl(best);
+    play('move');
+  }
 }
 
 function press(act: Dir | 'a' | 'b') {
   if (act === 'a') {
     const el = current();
-    if (el) activate(el);
+    if (el) {
+      play(el.dataset.bp === 'play' ? 'press' : el.dataset.bp === 'rail' ? 'nav' : 'tap');
+      activate(el);
+    }
   } else if (act === 'b') {
+    play('close');
     back();
   } else {
     move(act);
@@ -286,6 +328,8 @@ function activate(el: HTMLElement) {
     screen = go;
     if (go === 'controllers') void refreshPads();
     draw();
+  } else if (kind === 'search') {
+    openSearch();
   } else if (kind === 'game') {
     gameId = el.dataset.id!;
     game = null;

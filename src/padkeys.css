@@ -1,0 +1,107 @@
+.pk {
+  position: fixed;
+  inset: 0;
+  z-index: 100000;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgba(6, 8, 14, 0.55);
+  backdrop-filter: blur(3px);
+}
+.pk-card {
+  width: min(900px, 96vw);
+  margin-bottom: 4vh;
+  padding: 18px 20px 14px;
+  border-radius: 18px;
+  background: var(--bg-elev, #141824);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+  color: var(--text, #eef1f7);
+}
+.pk-label {
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0.6;
+  margin-bottom: 6px;
+}
+.pk-preview {
+  min-height: 44px;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.06);
+  font-size: 20px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.pk-caret {
+  display: inline-block;
+  width: 2px;
+  height: 1.1em;
+  margin: 0 1px;
+  vertical-align: text-bottom;
+  background: var(--accent, #7c9cff);
+  animation: pk-blink 1s steps(2) infinite;
+}
+@keyframes pk-blink {
+  50% {
+    opacity: 0;
+  }
+}
+.pk-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pk-row {
+  display: flex;
+  gap: 8px;
+}
+.pk-key {
+  min-width: 0;
+  height: 52px;
+  border: 0;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.08);
+  color: inherit;
+  font: inherit;
+  font-size: 18px;
+  cursor: pointer;
+}
+.pk-key.pk-back,
+.pk-key.pk-done,
+.pk-key.pk-shift,
+.pk-key.pk-page,
+.pk-key.pk-paste,
+.pk-key.pk-clear,
+.pk-key.pk-text {
+  font-size: 14px;
+  background: rgba(255, 255, 255, 0.13);
+}
+.pk-key.pk-done {
+  background: var(--accent, #7c9cff);
+  color: #0b0e16;
+  font-weight: 600;
+}
+.pk-key.lit {
+  outline: 2px solid var(--accent, #7c9cff);
+}
+.pk-key.on {
+  background: var(--accent, #7c9cff);
+  color: #0b0e16;
+  transform: scale(1.06);
+  box-shadow: 0 0 0 3px rgba(124, 156, 255, 0.35);
+}
+.pk-hint {
+  margin-top: 12px;
+  font-size: 12px;
+  opacity: 0.65;
+  text-align: center;
+}
+.pk-hint b {
+  margin: 0 3px 0 10px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.14);
+}

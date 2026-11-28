@@ -1,8 +1,12 @@
 // Controller navigation for the normal (desktop) Hilt window: the d-pad or left stick moves focus between
 // buttons, A presses, B goes back or closes the open popup, LB/RB switch tabs, Y jumps to search, Start opens
 // Big Picture, and the right stick scrolls. Big Picture has its own screen logic and takes over while open.
-import { onPad, onPadScroll, startPadInput, type PadAction } from './padinput';
+import { onPad, onPadCount, onPadScroll, startPadInput, type PadAction } from './padinput';
+import { play, soundFor } from './sfx';
+import { isTextField, openKeyboard, padKeysHandle } from './padkeys';
 import './padnav.css';
+
+type Toast = (msg: string, kind?: 'ok' | 'warn' | 'error') => void;
 
 type Dir = 'up' | 'down' | 'left' | 'right';
 
@@ -84,7 +88,10 @@ function move(dir: Dir) {
       best = el;
     }
   }
-  if (best) focusEl(best);
+  if (best) {
+    focusEl(best);
+    play('move');
+  }
 }
 
 /** Left/right (and up/down on a dropdown) change a slider, number box or dropdown instead of moving away. */
@@ -110,13 +117,17 @@ function adjust(el: HTMLElement, dir: Dir): boolean {
 }
 
 function press(el: HTMLElement) {
+  // A pad press never fires pointerdown, so the click sound has to be played here.
+  const s = soundFor(el);
+  if (s) play(s);
+  else if (el.closest('button, a, [role=button], .menu-item')) play('tap');
   if (el.classList.contains('menu-item')) {
     // Popup menus act on mouse-down, not click.
     el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
     return;
   }
-  if (el instanceof HTMLInputElement && ['text', 'search', 'number', 'url', 'email', 'password'].includes(el.type)) {
-    el.select();
+  if (isTextField(el)) {
+    openKeyboard(el);
     return;
   }
   if (el instanceof HTMLSelectElement) {
@@ -132,20 +143,26 @@ function press(el: HTMLElement) {
 
 function back() {
   if (document.querySelector('#menu-root.open')) {
+    play('close');
     document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
     return;
   }
   if (document.querySelector('#modal-root.open')) {
+    play('close');
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     return;
   }
   const el = document.activeElement;
   if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) el.blur();
   const b = document.querySelector<HTMLButtonElement>('[data-action="back"]');
-  if (b && !b.disabled) b.click();
+  if (b && !b.disabled) {
+    play('nav');
+    b.click();
+  }
 }
 
 function cycle(step: number) {
+  play('nav');
   const tabs = Array.from(document.querySelectorAll<HTMLElement>('.side-item[data-action="tab"]')).filter(visible);
   if (tabs.length) {
     const i = Math.max(0, tabs.findIndex((t) => t.classList.contains('active')));
@@ -170,6 +187,7 @@ function scroller(from: Element | null): HTMLElement {
 }
 
 function onAction(a: PadAction) {
+  if (padKeysHandle(a)) return; // the on-screen keyboard owns the pad while open
   if (document.querySelector('.bp')) return; // Big Picture has its own handling
   if (a === 'up' || a === 'down' || a === 'left' || a === 'right') {
     const el = current();
@@ -192,16 +210,22 @@ function onAction(a: PadAction) {
     const s = document.querySelector<HTMLInputElement>('input[type=search], .search input');
     if (s && visible(s)) {
       focusEl(s);
-      s.select();
+      openKeyboard(s);
     }
   } else if (a === 'start') {
     document.querySelector<HTMLElement>('[data-action="bigpicture"]')?.click();
   }
 }
 
-export function initPadNav() {
+export function initPadNav(toast: Toast) {
   startPadInput();
   onPad(onAction);
+  // Plug in or lose a pad: say so in the normal window (Big Picture has its own message).
+  onPadCount((n) => {
+    if (document.querySelector('.bp')) return;
+    if (n > 0) toast('Controller connected. Press Start for Big Picture.');
+    else toast('Controller disconnected.', 'warn');
+  });
   onPadScroll((dy) => {
     if (document.querySelector('.bp')) return;
     scroller(document.activeElement).scrollBy({ top: dy });

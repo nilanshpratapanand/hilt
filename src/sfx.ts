@@ -1,4 +1,4 @@
-export type Sfx = 'tap' | 'press' | 'nav' | 'on' | 'off' | 'open' | 'close' | 'ok' | 'error' | 'start' | 'done';
+export type Sfx = 'tap' | 'press' | 'nav' | 'on' | 'off' | 'open' | 'close' | 'ok' | 'error' | 'start' | 'done' | 'move' | 'key';
 
 const clipUrls = import.meta.glob<string>('./assets/ui/*.wav', { eager: true, import: 'default', query: '?inline' });
 const clips = new Map<Sfx, HTMLAudioElement>();

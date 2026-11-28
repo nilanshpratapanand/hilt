@@ -2109,7 +2109,7 @@ initBigPicture({
   toast,
 });
 void listen('big-picture', () => void openBigPicture());
-initPadNav();
+initPadNav(toast);
 
 void listen<Parameters<typeof captureDownload>[0]>('download-link', async ({payload}) => {
   captureDownload(payload);
