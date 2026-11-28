@@ -59,6 +59,12 @@ internal sealed class OverlayHost : Form
             try
             {
                 Telemetry.TrySetDpiAware();
+                string errorLog = Path.Combine(args[0], "overlay-ui-error.txt");
+                Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+                Application.ThreadException += delegate(object s, System.Threading.ThreadExceptionEventArgs ev)
+                {
+                    try { File.AppendAllText(errorLog, DateTime.Now + "\r\n" + ev.Exception + "\r\n\r\n"); } catch { }
+                };
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
                 using (var host = new OverlayHost(args[0], Int32.Parse(args[1]))) Application.Run();
