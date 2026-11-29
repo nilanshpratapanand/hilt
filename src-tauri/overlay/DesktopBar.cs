@@ -30,7 +30,8 @@ internal sealed class DesktopBar : Form
         DoubleBuffered = true;
         AutoScaleMode = AutoScaleMode.None;
         using (var g = CreateGraphics()) scale = g.DpiX / 96f;
-        var area = screen.WorkingArea;
+        // Full screen bounds, not the work area: like Zebar, the bar sits over the taskbar at the screen edge.
+        var area = screen.Bounds;
         int height = U(Math.Max(22, Math.Min(60, host.Pref.Height)));
         int margin = U(host.Pref.HorizontalMargin);
         vertical = host.Pref.DesktopPosition == "left" || host.Pref.DesktopPosition == "right";
@@ -70,7 +71,17 @@ internal sealed class DesktopBar : Form
         Green = Readable(ColorTranslator.FromHtml(host.Pref.AccentColor), BackColor);
         menu.ShowImageMargin = false;
         Ui.StyleMenu(menu);
+        // The taskbar is topmost too and jumps above us when clicked; keep winning, like Zebar's top_most.
+        var keepTop = new Timer { Interval = 1000 };
+        keepTop.Tick += delegate
+        {
+            if (IsHandleCreated && Visible)
+                SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
+        };
+        keepTop.Start();
     }
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint f);
     static double Light(Color c)
     {
         Func<double,double> linear = v => v <= .04045 ? v / 12.92 : Math.Pow((v + .055) / 1.055, 2.4);
