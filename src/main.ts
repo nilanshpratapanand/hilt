@@ -301,7 +301,7 @@ async function mountOverlay() {
   try {
     const status = await invoke<OverlayStatus>('overlay_status');
     const w: WidgetPrefs = { ...DEFAULT_WIDGETS, ...(status.widgets || {}) };
-    const metrics = ["CPU", "GPU", "VRAM", "RAM", "Battery", "Clock"];
+    const metrics = ["FPS", "CPU", "GPU", "VRAM", "RAM", "Battery", "Clock"];
     const describe = (s: OverlayStatus) => s.gaming ? 'Game mode active' :
       s.running ? (s.desktop ? 'Desktop bar active' : 'Desktop bar disabled') : 'Overlay stopped';
     const actions: [string, string][] = [
@@ -353,7 +353,7 @@ async function mountOverlay() {
           <h2>Game HUD &amp; behavior</h2>
           <label class="overlay-setting"><input type="checkbox" name="hud" ${status.hud ? 'checked' : ''}> Show the click-through HUD while gaming</label>
           <div class="overlay-chips-grid">${metrics.map(name => `<label class="overlay-check-card"><input type="checkbox" name="metric-${name}" ${status.hidden_metrics.includes(name.toLowerCase()) ? '' : 'checked'}>${name}</label>`).join('')}</div>
-          <label class="overlay-setting"><span>Game HUD style</span><select name="style"><option value="pill">Compact pill</option><option value="card" ${status.style === 'card' ? 'selected' : ''}>Large card</option></select></label>
+          <label class="overlay-setting"><span>Game HUD style</span><select name="style"><option value="pill">Compact pill (one line)</option><option value="rings" ${status.style === 'rings' ? 'selected' : ''}>Pill with rings</option><option value="card" ${status.style === 'card' ? 'selected' : ''}>Large card</option></select></label>
           <label class="overlay-setting" data-card-only><input type="checkbox" name="memory-card" ${status.memory_card ? 'checked' : ''}> Memory card in game HUD</label>
           <label class="overlay-setting"><input type="checkbox" name="temperatures" ${status.temperatures ? 'checked' : ''}> Show CPU &amp; GPU temperatures</label>
           <label class="overlay-setting" data-card-only><span>Card layout</span><select name="layout"><option value="strip">Horizontal strip</option><option value="grid" ${status.layout === 'grid' ? 'selected' : ''}>Two-column cards</option></select></label>

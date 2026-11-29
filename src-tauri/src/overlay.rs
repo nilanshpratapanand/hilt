@@ -313,7 +313,12 @@ pub fn overlay_status(app: AppHandle) -> Result<Status> {
         desktop: !get("desktop").unwrap_or("on").eq_ignore_ascii_case("off"),
         temperatures: !get("temperatures").unwrap_or("on").eq_ignore_ascii_case("off"),
         layout: get("hud-layout").unwrap_or("strip").into(),
-        style: if get("hud-style").is_some_and(|v| v.eq_ignore_ascii_case("card")) { "card" } else { "pill" }.into(),
+        style: match get("hud-style") {
+            Some(v) if v.eq_ignore_ascii_case("card") => "card",
+            Some(v) if v.eq_ignore_ascii_case("rings") => "rings",
+            _ => "pill",
+        }
+        .into(),
         position: get("hud-position").unwrap_or("top-right").into(),
         startup: !dir.join("no-startup").exists(),
         widgets,
@@ -387,14 +392,14 @@ pub fn overlay_save(
     if !matches!(layout, "strip" | "grid") { return Err("Unknown HUD layout.".into()); }
     let layout = format!("hud-layout: {layout}");
     let style = style.as_deref().unwrap_or_else(|| get("hud-style").unwrap_or("pill"));
-    if !matches!(style, "pill" | "card") { return Err("Unknown HUD style.".into()); }
+    if !matches!(style, "pill" | "rings" | "card") { return Err("Unknown HUD style.".into()); }
     let style = format!("hud-style: {style}");
     let desktop = desktop.unwrap_or_else(|| !get("desktop").unwrap_or("on").eq_ignore_ascii_case("off"));
     let desktop = format!("desktop: {}", if desktop { "on" } else { "off" });
     let card = memory_card.unwrap_or_else(|| !config.lines().filter_map(|l| setting(l, "memory-card")).any(|v| v.eq_ignore_ascii_case("off")));
     let card = format!("memory-card: {}", if card { "on" } else { "off" });
     let hidden = hidden_metrics.unwrap_or_else(|| get("hidden-metrics").unwrap_or("").split(',').map(str::to_owned).collect());
-    let hidden = ["cpu", "gpu", "vram", "ram", "battery", "clock"].into_iter().filter(|key| hidden.iter().any(|s| s == key)).collect::<Vec<_>>().join(",");
+    let hidden = ["fps", "cpu", "gpu", "vram", "ram", "battery", "clock"].into_iter().filter(|key| hidden.iter().any(|s| s == key)).collect::<Vec<_>>().join(",");
     let hidden = format!("hidden-metrics: {hidden}");
     let mut lines: Vec<_> = config
         .lines()

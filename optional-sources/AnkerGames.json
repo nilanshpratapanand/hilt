@@ -1,0 +1,17 @@
+{
+  "hiltSource": 1,
+  "name": "AnkerGames · full catalog",
+  "replaces": ["wkeynhk.online/ankergames.json"],
+  "catalog": {
+    "type": "feed",
+    "url": "https://api.github.com/repos/tutw/ankergames-catalogo/contents/ankergames.json",
+    "accept": "application/vnd.github.raw+json"
+  },
+  "controls": [
+    {"host":"ankergames.net","path":"/game/","steps":[{"label":"Download","withoutDialog":true},{"label":"Download","near":"Direct"},{"label":"Download Now"}]},
+    {"host":"ankergames.net","path":"/download","steps":[{"label":"Download Now"}]},
+    {"host":"datanodes.to","path":"/","steps":[{"selector":"#downloadForm #method_free, form input[name=method_free], #download-button, a#downloadbtn"},{"label":"Download Now"}]},
+    {"host":"datanodes.co","path":"/","steps":[{"selector":"#downloadForm #method_free, form input[name=method_free], #download-button, a#downloadbtn"},{"label":"Download Now"}]}
+  ],
+  "fileHosts":["dlproxy.uk"]
+}

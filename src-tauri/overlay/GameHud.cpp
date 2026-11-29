@@ -15,7 +15,14 @@ using std::min;
 #include <string>
 #include <vector>
 #include <windows.h>
+#include <evntcons.h>
+#include <evntrace.h>
+#include <atomic>
+#include <deque>
+#include <mutex>
+#include <thread>
 #include <gdiplus.h>
+#pragma comment(lib, "advapi32.lib") // event tracing (the FPS counter)
 
 using namespace Gdiplus;
 namespace fs = std::filesystem;
@@ -23,16 +30,21 @@ static constexpr UINT Control = WM_APP;
 static HWND controller, hud;
 static HANDLE desktop, owner;
 static fs::path root, desktopExe;
-// Default is the compact pill. "card" is the larger dot-matrix card (optional).
-static bool cardStyle = false, memoryCard = true, desktopEnabled = true, grid = false, thermals = true;
+// Default is the one-line pill (the original Zebar stats pill). "rings" is the pill with ring gauges and
+// "card" is the larger dot-matrix card; both are optional.
+static bool cardStyle = false, ringStyle = false, memoryCard = true, desktopEnabled = true, grid = false,
+            thermals = true;
 struct Item
 {
     std::wstring label, value, sub;
     int percent = -1;
     bool clock = false;
+    bool fps = false;
+    std::wstring extra; // FPS tile only: the "1% low" line shown in the ring and card styles
     bool operator==(const Item &o) const
     {
-        return label == o.label && value == o.value && sub == o.sub && percent == o.percent && clock == o.clock;
+        return label == o.label && value == o.value && sub == o.sub && percent == o.percent && clock == o.clock &&
+               fps == o.fps && extra == o.extra;
     }
 };
 static std::vector<Item> items;
@@ -113,6 +125,7 @@ static void loadConfig(bool force = false)
     useRtss = true;
     hiddenMetrics.clear();
     cardStyle = false;
+    ringStyle = false;
     memoryCard = true;
     desktopEnabled = true;
     grid = false;
@@ -139,7 +152,10 @@ static void loadConfig(bool force = false)
         else if (key == L"rtss")
             useRtss = value != L"off";
         else if (key == L"hud-style")
+        {
             cardStyle = value == L"card";
+            ringStyle = value == L"rings";
+        }
         else if (key == L"hidden-metrics")
             hiddenMetrics = L"," + value + L",";
         else if (key == L"temperatures")
@@ -182,6 +198,9 @@ static int classify(bool &display, HMONITOR &monitor)
     {
         monitor = MonitorFromWindow(fg, MONITOR_DEFAULTTOPRIMARY);
         display = hudEnabled;
+        DWORD front = 0;
+        if (fg && GetWindowThreadProcessId(fg, &front) && front != GetCurrentProcessId())
+            lastGamePid = front; // lets a forced run be tried against any app that is presenting frames
         return 1;
     }
     if (!fg)
@@ -320,11 +339,189 @@ static int temperature()
     }
     return hottest;
 }
+// ---- FPS and frametime ----------------------------------------------------------------------------
+// The game's own frame pacing, read the way PresentMon does it: an Event Tracing for Windows session on
+// the Microsoft-Windows-DXGI provider, whose Present_Start event (id 42) fires once per presented frame.
+// The session needs administrator rights (or Performance Log Users). It only runs while a game is in
+// front and the FPS tile is on, so it costs nothing otherwise.
+namespace fpsmon
+{
+static const GUID dxgi = {0xCA11C036, 0x0102, 0x4A2D, {0xA6, 0xAD, 0xF0, 0x3C, 0xFE, 0xD5, 0xD3, 0xC9}};
+static wchar_t sessionName[] = L"HiltFpsSession";
+static std::atomic<DWORD> targetPid{0};
+static std::atomic<bool> running{false}, failed{false};
+static std::atomic<TRACEHANDLE> session{0};
+static std::mutex lock;
+static std::deque<double> times; // Present_Start timestamps in ms (QPC), last ~10 s, one game process
+static std::thread worker;
+static double qpcMs;
+static constexpr size_t props = sizeof(EVENT_TRACE_PROPERTIES) + 2 * 128;
+
+static void fill(std::vector<char> &b)
+{
+    b.assign(props, 0);
+    auto *p = reinterpret_cast<EVENT_TRACE_PROPERTIES *>(b.data());
+    p->Wnode.BufferSize = static_cast<ULONG>(props);
+    p->Wnode.Flags = WNODE_FLAG_TRACED_GUID;
+    p->Wnode.ClientContext = 1; // timestamps in QueryPerformanceCounter ticks
+    p->LogFileMode = EVENT_TRACE_REAL_TIME_MODE;
+    p->LoggerNameOffset = sizeof(EVENT_TRACE_PROPERTIES);
+    p->BufferSize = 64;
+    p->MinimumBuffers = 4;
+    p->MaximumBuffers = 16;
+    p->FlushTimer = 1;
+}
+static void WINAPI onEvent(PEVENT_RECORD r)
+{
+    if (r->EventHeader.EventDescriptor.Id != 42 || !IsEqualGUID(r->EventHeader.ProviderId, dxgi))
+        return;
+    if (r->EventHeader.ProcessId != targetPid.load())
+        return;
+    double ms = static_cast<double>(r->EventHeader.TimeStamp.QuadPart) * qpcMs;
+    std::lock_guard<std::mutex> g(lock);
+    if (!times.empty() && ms < times.back()) // out of order: start over
+        times.clear();
+    times.push_back(ms);
+    while (!times.empty() && ms - times.front() > 10000.0)
+        times.pop_front();
+}
+static void run()
+{
+    std::vector<char> b;
+    fill(b);
+    TRACEHANDLE h = 0;
+    ULONG st = StartTraceW(&h, sessionName, reinterpret_cast<EVENT_TRACE_PROPERTIES *>(b.data()));
+    if (st == ERROR_ALREADY_EXISTS) // left behind by a crash: stop it and start again
+    {
+        std::vector<char> o;
+        fill(o);
+        ControlTraceW(0, sessionName, reinterpret_cast<EVENT_TRACE_PROPERTIES *>(o.data()), EVENT_TRACE_CONTROL_STOP);
+        fill(b);
+        st = StartTraceW(&h, sessionName, reinterpret_cast<EVENT_TRACE_PROPERTIES *>(b.data()));
+    }
+    if (st != ERROR_SUCCESS)
+    {
+        failed = true;
+        running = false;
+        return;
+    }
+    session = h;
+    if (EnableTraceEx2(h, &dxgi, EVENT_CONTROL_CODE_ENABLE_PROVIDER, TRACE_LEVEL_INFORMATION, 0x8000000000000002ULL, 0,
+                       0, nullptr) != ERROR_SUCCESS)
+        failed = true;
+    EVENT_TRACE_LOGFILEW lf{};
+    lf.LoggerName = sessionName;
+    lf.ProcessTraceMode = PROCESS_TRACE_MODE_REAL_TIME | PROCESS_TRACE_MODE_EVENT_RECORD | PROCESS_TRACE_MODE_RAW_TIMESTAMP;
+    lf.EventRecordCallback = onEvent;
+    TRACEHANDLE c = OpenTraceW(&lf);
+    if (c != INVALID_PROCESSTRACE_HANDLE)
+    {
+        ProcessTrace(&c, 1, nullptr, nullptr); // returns when the session is stopped
+        CloseTrace(c);
+    }
+    else
+        failed = true;
+}
+static void start()
+{
+    if (running.exchange(true))
+        return;
+    if (worker.joinable()) // a previous attempt that failed to start has already finished
+        worker.join();
+    failed = false;
+    LARGE_INTEGER f;
+    QueryPerformanceFrequency(&f);
+    qpcMs = 1000.0 / static_cast<double>(f.QuadPart);
+    worker = std::thread(run);
+}
+static void stop()
+{
+    if (!running.exchange(false) && !worker.joinable())
+        return;
+    if (TRACEHANDLE h = session.exchange(0))
+    {
+        std::vector<char> b;
+        fill(b);
+        EnableTraceEx2(h, &dxgi, EVENT_CONTROL_CODE_DISABLE_PROVIDER, 0, 0, 0, 0, nullptr);
+        ControlTraceW(h, nullptr, reinterpret_cast<EVENT_TRACE_PROPERTIES *>(b.data()), EVENT_TRACE_CONTROL_STOP);
+    }
+    if (worker.joinable())
+        worker.join();
+    std::lock_guard<std::mutex> g(lock);
+    times.clear();
+}
+static void follow(DWORD pid)
+{
+    if (targetPid.exchange(pid) != pid)
+    {
+        std::lock_guard<std::mutex> g(lock);
+        times.clear();
+    }
+}
+struct Reading
+{
+    bool ok = false;
+    int fps = 0;
+    double avg = 0, low = 0; // ms
+};
+static Reading read()
+{
+    Reading r;
+    LARGE_INTEGER n;
+    QueryPerformanceCounter(&n);
+    double now = static_cast<double>(n.QuadPart) * qpcMs;
+    std::lock_guard<std::mutex> g(lock);
+    if (times.size() < 3 || now - times.back() > 2000.0) // nothing presented lately: game paused or minimised
+        return r;
+    std::vector<double> frames;
+    int inLastSecond = 0;
+    for (size_t i = 1; i < times.size(); ++i)
+        frames.push_back(times[i] - times[i - 1]);
+    for (double t : times)
+        if (times.back() - t <= 1000.0)
+            ++inLastSecond;
+    double sum = 0;
+    for (double f : frames)
+        sum += f;
+    std::vector<double> worst = frames;
+    std::sort(worst.begin(), worst.end(), std::greater<double>());
+    size_t cut = std::max<size_t>(1, worst.size() / 100);
+    double low = 0;
+    for (size_t i = 0; i < cut; ++i)
+        low += worst[i];
+    r.ok = true;
+    r.avg = sum / frames.size();
+    r.low = low / cut;
+    // frames per second over the last second; before a full second has passed use the average
+    r.fps = static_cast<int>((times.back() - times.front() >= 1000.0 ? inLastSecond - 1 : 1000.0 / r.avg) + .5);
+    return r;
+}
+} // namespace fpsmon
+static Item fpsItem()
+{
+    Item it{L"FPS", L"--", L"", -1};
+    it.fps = true;
+    auto r = fpsmon::read();
+    if (r.ok)
+    {
+        wchar_t b[32];
+        it.value = std::to_wstring(r.fps);
+        swprintf_s(b, L"%.1fms", r.avg);
+        it.sub = b;
+        swprintf_s(b, L"1%% low %d", static_cast<int>(1000.0 / r.low + .5));
+        it.extra = b;
+    }
+    else if (fpsmon::failed)
+        it.extra = L"needs admin";
+    return it;
+}
 static std::wstring percentText(int v) { return v < 0 ? L"—" : std::to_wstring(v) + L"%"; }
 static std::wstring degrees(int c) { return c > 0 ? std::to_wstring(c) + L"°" : L""; }
 static void sample()
 {
     items.clear();
+    if (visibleMetric(L"fps"))
+        items.push_back(fpsItem());
     FILETIME idle{}, kernel{}, user{};
     GetSystemTimes(&idle, &kernel, &user);
     auto total = ticks(kernel) + ticks(user);
@@ -512,6 +709,59 @@ static void rtssRelease()
 }
 static void releaseHud();
 static bool rtssImage(std::string &text);
+// RTSS draws at its own corner (top-left unless the user changed it in RTSS), so the "HUD position"
+// setting has to be sent to it as an explicit <P=x,y> in the game's own pixels.
+static int rtssBoxW, rtssBoxH;
+static bool gameClientSize(DWORD pid, int &w, int &h)
+{
+    struct Find
+    {
+        DWORD pid;
+        long area;
+        int w, h;
+    } f{pid, 0, 0, 0};
+    // The window the player is looking at wins; otherwise the biggest visible one.
+    HWND fg = GetForegroundWindow();
+    DWORD fgPid = 0;
+    RECT fr{};
+    if (fg)
+        GetWindowThreadProcessId(fg, &fgPid);
+    if (fg && fgPid == pid && IsWindowVisible(fg) && GetClientRect(fg, &fr) && fr.right > 0 && fr.bottom > 0)
+    {
+        w = fr.right;
+        h = fr.bottom;
+        return true;
+    }
+    EnumWindows(
+        [](HWND hw, LPARAM lp) -> BOOL {
+            auto *f = reinterpret_cast<Find *>(lp);
+            DWORD p = 0;
+            GetWindowThreadProcessId(hw, &p);
+            RECT r{};
+            if (p == f->pid && IsWindowVisible(hw) && GetClientRect(hw, &r) && r.right * r.bottom > f->area)
+                f->area = r.right * r.bottom, f->w = r.right, f->h = r.bottom;
+            return TRUE;
+        },
+        reinterpret_cast<LPARAM>(&f));
+    w = f.w;
+    h = f.h;
+    return f.area > 0;
+}
+static std::string rtssPlacement()
+{
+    int W = 0, H = 0;
+    if (rtssBoxW <= 0 || !gameClientSize(lastGamePid, W, H))
+        return "";
+    const int margin = 14; // the picture already carries this much room at its top and left
+    int x = 0, y = 0;
+    if (position.find(L"left") == std::wstring::npos)
+        x = position.find(L"center") != std::wstring::npos ? (W - rtssBoxW) / 2 : W - rtssBoxW - margin;
+    if (position.find(L"bottom") == 0)
+        y = H - rtssBoxH - margin;
+    int z = static_cast<int>(std::max<DWORD>(rtssPixel, 1));
+    std::string tag = "<P=" + std::to_string(std::max(x, 0) / z) + "," + std::to_string(std::max(y, 0) / z) + ">";
+    return tag;
+}
 // True when RTSS drew (or will draw) the stats, so our own window is not needed.
 static bool rtssPublish()
 {
@@ -527,7 +777,9 @@ static bool rtssPublish()
         sample();
         rtssReadZoom(p, lastGamePid);
         std::string text;
-        if (!rtssImage(text)) // the real pill/card as an image; plain coloured text if that fails
+        if (rtssImage(text)) // the real pill/card as an image
+            text = rtssPlacement() + text;
+        else // plain coloured text if that fails
             text = rtssText();
         ok = rtssWrite(p, text.c_str());
         rtssActive = rtssActive || ok;
@@ -574,6 +826,7 @@ static LRESULT CALLBACK hudProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
 struct Palette
 {
     Color surface, edge, ink, muted, track, tile, accent, warn, crit;
+    bool plain; // high-contrast mode: system colours only
 };
 static Palette palette(bool accessible)
 {
@@ -584,11 +837,11 @@ static Palette palette(bool accessible)
     if (accessible)
     {
         Color window = sys(COLOR_WINDOW), text = sys(COLOR_WINDOWTEXT);
-        return {window, text, text, text, text, window, text, text, text};
+        return {window, text, text, text, text, window, text, text, text, true};
     }
     return {Color(246, 11, 11, 12),   Color(255, 40, 40, 43),   Color(255, 242, 242, 238),
             Color(255, 140, 140, 136), Color(255, 46, 46, 50),    Color(255, 22, 22, 24),
-            Color(255, 255, 77, 46),   Color(255, 245, 197, 24),  Color(255, 255, 77, 46)};
+            Color(255, 255, 77, 46),   Color(255, 245, 197, 24),  Color(255, 255, 77, 46), false};
 }
 static Color level(int percent, const Palette &p)
 {
@@ -668,12 +921,80 @@ static std::vector<const Item *> tiles()
             list.push_back(&item);
     return list;
 }
+// ---- the one-line pill: the original Zebar stats pill, "CPU  12% 55°C · GPU ... · RAM  45% · 12:59 PM" ----
+struct Run
+{
+    std::wstring text;
+    Color color;
+};
+static constexpr float zebarPx = 13.5f; // the old pill used 11.5; this one is easier to read in a game
+static float zebarChar(float s)
+{
+    static float cached = 0, cachedScale = 0;
+    if (cached > 0 && cachedScale == s)
+        return cached;
+    Bitmap probe(1, 1, PixelFormat32bppARGB);
+    Graphics g(&probe);
+    Font f(mono, zebarPx * s, FontStyleRegular, UnitPixel);
+    RectF box;
+    g.MeasureString(L"0000000000", -1, &f, PointF(0, 0), StringFormat::GenericTypographic(), &box);
+    cachedScale = s;
+    return cached = box.Width / 10.f;
+}
+static std::wstring padLeft(std::wstring v, size_t n)
+{
+    while (v.size() < n)
+        v = L" " + v;
+    return v;
+}
+// Fixed-width fields keep the pill from jittering as numbers change.
+static std::vector<Run> zebarRuns(const Palette &p)
+{
+    Color dim = p.plain ? p.muted : Color(255, 146, 148, 166), txt = p.plain ? p.ink : Color(255, 238, 238, 246),
+          good = p.plain ? p.ink : Color(255, 124, 224, 168), warn = p.plain ? p.ink : Color(255, 242, 196, 109),
+          bad = p.plain ? p.ink : Color(255, 255, 107, 107);
+    std::vector<Run> runs;
+    for (const Item *it : tiles())
+    {
+        if (!runs.empty())
+            runs.push_back({L" · ", dim});
+        if (it->clock)
+        {
+            runs.push_back({padLeft(it->value, 5) + L" " + it->sub, txt});
+            continue;
+        }
+        runs.push_back({it->label + L" ", dim});
+        runs.push_back({padLeft(it->value, 4), it->label == L"BAT" && it->percent <= 20 ? bad : txt});
+        if (it->sub.empty())
+            continue;
+        runs.push_back({L" ", dim});
+        if (it->sub.back() == L'°')
+        {
+            int t = _wtoi(it->sub.c_str());
+            runs.push_back({padLeft(it->sub + L"C", 4), t >= 85 ? bad : t >= 75 ? warn : good});
+        }
+        else
+            runs.push_back({padLeft(it->sub, it->fps ? 6 : 5), txt});
+    }
+    return runs;
+}
+static Frame zebarFrame(float s)
+{
+    size_t chars = 0;
+    for (const auto &r : zebarRuns(palette(false)))
+        chars += r.text.size();
+    if (!chars)
+        return {};
+    return {static_cast<int>(chars * zebarChar(s) + 2 * 16 * s), static_cast<int>(34 * s)};
+}
 static Frame measure(float s)
 {
     auto list = tiles();
     int count = static_cast<int>(list.size());
+    if (!cardStyle && !ringStyle)
+        return zebarFrame(s);
     if (!cardStyle)
-        return count ? Frame{static_cast<int>(2 * 12 * s + count * 54 * s), static_cast<int>(62 * s)} : Frame{};
+        return count ? Frame{static_cast<int>(2 * 12 * s + count * 70 * s), static_cast<int>(70 * s)} : Frame{};
     if (!count && !memoryCard)
         return {};
     int cols = std::max(grid ? 2 : std::max(count, 1), memoryCard ? 2 : 1);
@@ -684,29 +1005,59 @@ static Frame measure(float s)
     float h = 2 * 8 + (memoryCard ? 44 + (rows ? 6 : 0) : 0) + rows * 54 + (rows > 1 ? (rows - 1) * 6 : 0);
     return {static_cast<int>(w * s), static_cast<int>(h * s)};
 }
-static void drawPill(Graphics &g, Frame f, float s, const Palette &p)
+// The one-line pill: translucent dark bar, dim labels, bright values, temperatures coloured by heat.
+static void drawZebar(Graphics &g, Frame f, float s, const Palette &p)
+{
+    float w = static_cast<float>(f.w), h = static_cast<float>(f.h);
+    Color surface = p.plain ? p.surface : Color(214, 14, 14, 20), edge = p.plain ? p.edge : Color(46, 255, 255, 255);
+    fillRounded(g, RectF(.5f, .5f, w - 1, h - 1), h / 2, surface, edge, std::max(1.f, s));
+    auto text = font(zebarPx * s, false);
+    float cw = zebarChar(s), x = 16 * s, y = (h - text->GetHeight(&g)) / 2;
+    SolidBrush brush(Color(255, 255, 255, 255));
+    for (const auto &r : zebarRuns(p))
+    {
+        brush.SetColor(r.color);
+        g.DrawString(r.text.c_str(), -1, text.get(), PointF(x, y), StringFormat::GenericTypographic(), &brush);
+        x += r.text.size() * cw;
+    }
+}
+// The pill with a ring gauge per metric (optional style "rings").
+static void drawRings(Graphics &g, Frame f, float s, const Palette &p)
 {
     auto list = tiles();
     float h = static_cast<float>(f.h), w = static_cast<float>(f.w);
     fillRounded(g, RectF(.5f, .5f, w - 1, h - 1), h / 2, p.surface, p.edge, std::max(1.f, s));
-    auto value = font(10 * s, true), big = font(14 * s, true), label = font(9 * s, false);
+    auto value = font(12 * s, true), big = font(16 * s, true), label = font(10.5f * s, false);
     for (size_t i = 0; i < list.size(); ++i)
     {
         const Item &item = *list[i];
-        float cx = 12 * s + (i + .5f) * 54 * s;
-        RectF slot(cx - 15 * s, 9 * s, 30 * s, 30 * s);
+        float cx = 12 * s + (i + .5f) * 70 * s;
+        RectF slot(cx - 17 * s, 9 * s, 34 * s, 34 * s);
         if (item.clock)
         {
-            write(g, item.value, *big, RectF(cx - 27 * s, 9 * s, 54 * s, 30 * s), p.ink, StringAlignmentCenter);
-            write(g, item.sub, *label, RectF(cx - 27 * s, 42 * s, 54 * s, 12 * s), p.muted, StringAlignmentCenter);
+            write(g, item.value, *big, RectF(cx - 35 * s, 9 * s, 70 * s, 34 * s), p.ink, StringAlignmentCenter);
+            write(g, item.sub, *label, RectF(cx - 35 * s, 46 * s, 70 * s, 15 * s), p.muted, StringAlignmentCenter);
+            continue;
+        }
+        if (item.fps)
+        {
+            write(g, item.value, *big, RectF(cx - 35 * s, 9 * s, 70 * s, 34 * s), p.ink, StringAlignmentCenter);
+            write(g, item.sub.empty() ? L"FPS" : L"FPS " + item.sub, *label, RectF(cx - 35 * s, 46 * s, 70 * s, 15 * s),
+                  p.muted, StringAlignmentCenter);
             continue;
         }
         ring(g, slot, 3 * s, item.percent, p);
         write(g, item.percent < 0 ? L"–" : std::to_wstring(item.percent), *value, slot, p.ink, StringAlignmentCenter);
         std::wstring caption = item.label + (item.sub.empty() ? L"" : L" " + item.sub);
-        write(g, caption, *label, RectF(cx - 27 * s, 42 * s, 54 * s, 12 * s), item.sub.empty() ? p.muted : p.muted,
-              StringAlignmentCenter);
+        write(g, caption, *label, RectF(cx - 35 * s, 46 * s, 70 * s, 15 * s), p.muted, StringAlignmentCenter);
     }
+}
+static void drawPill(Graphics &g, Frame f, float s, const Palette &p)
+{
+    if (ringStyle)
+        drawRings(g, f, s, p);
+    else
+        drawZebar(g, f, s, p);
 }
 static void drawCard(Graphics &g, Frame f, float s, const Palette &p)
 {
@@ -743,7 +1094,9 @@ static void drawCard(Graphics &g, Frame f, float s, const Palette &p)
               item.percent >= 0 ? level(item.percent, p) : p.ink, StringAlignmentNear);
         if (!item.sub.empty())
             write(g, item.sub, *fine, RectF(x + 8 * s, top + 22 * s, 82 * s, 14 * s), p.muted, StringAlignmentFar);
-        if (!item.clock)
+        if (item.fps)
+            write(g, item.extra, *fine, RectF(x + 8 * s, top + 38 * s, 82 * s, 14 * s), p.muted, StringAlignmentNear);
+        else if (!item.clock)
             dots(g, x + 8 * s, top + 46 * s, 82 * s, 12, item.percent, 1.5f * s, p);
     }
 }
@@ -760,8 +1113,10 @@ static bool rtssImage(std::string &text)
     Frame frame = measure(s);
     if (frame.w <= 0 || frame.h <= 0 || frame.w + pad > 1024 || frame.h + pad > 512)
         return false;
+    rtssBoxW = frame.w + pad;
+    rtssBoxH = frame.h + pad;
     std::wstring signature = std::to_wstring(frame.w) + L"x" + std::to_wstring(frame.h) + L"z" +
-                             std::to_wstring(rtssPixel) + (cardStyle ? L"c" : L"p") + (grid ? L"g" : L"s") +
+                             std::to_wstring(rtssPixel) + (cardStyle ? L"c" : ringStyle ? L"r" : L"p") + (grid ? L"g" : L"s") +
                              (memoryCard ? L"m" : L"-") + memoryValue + std::to_wstring(memoryPercent);
     for (const auto &item : items)
         signature += L"|" + item.label + item.value + item.sub + std::to_wstring(item.percent);
@@ -872,7 +1227,7 @@ static void updateHud(HMONITOR monitor)
     SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0);
     bool accessible = (contrast.dwFlags & HCF_HIGHCONTRASTON) != 0;
     std::wstring signature = std::to_wstring(x) + L"," + std::to_wstring(y) + L"," + std::to_wstring(frame.w) + L"x" +
-                             std::to_wstring(frame.h) + (cardStyle ? L"c" : L"p") + (grid ? L"g" : L"s") +
+                             std::to_wstring(frame.h) + (cardStyle ? L"c" : ringStyle ? L"r" : L"p") + (grid ? L"g" : L"s") +
                              (accessible ? L"a" : L"n") + (memoryCard ? L"m" : L"-") + memoryValue +
                              std::to_wstring(memoryPercent);
     for (const auto &item : items)
@@ -974,6 +1329,14 @@ static void tick()
     }
     bool next = result == 1 || (gaming && (result < 0 || now - lastGame < 1500));
     bool preview = now < previewUntil;
+    // The frame-timing session only runs while a game is in front, the HUD is shown and FPS is switched on.
+    if (gaming && !overlayHidden && showInGame && hudEnabled && visibleMetric(L"fps"))
+    {
+        fpsmon::follow(lastGamePid);
+        fpsmon::start();
+    }
+    else
+        fpsmon::stop();
     if (next != gaming)
     {
         gaming = next;
@@ -993,7 +1356,7 @@ static void tick()
                 PostMessageW(d, Control + 1, 0, 0);
         if (!overlayHidden && (preview || showInGame) && now >= nextSample)
         {
-            nextSample = now + 1500;
+            nextSample = now + (visibleMetric(L"fps") ? 1000 : 1500); // FPS reads better refreshed every second
             updateHud(preview ? MonitorFromWindow(GetForegroundWindow(), MONITOR_DEFAULTTOPRIMARY)
                               : gameMonitor);
         }
@@ -1135,6 +1498,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int)
         PostMessageW(d, Control + 1, 0, 0);
     if (desktop)
         CloseHandle(desktop);
+    fpsmon::stop(); // a real-time trace session outlives its process unless it is stopped
     releaseHud();
     if (shortcutReady) UnregisterHotKey(controller, 1);
     DestroyWindow(controller);

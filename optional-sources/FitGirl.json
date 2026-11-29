@@ -1,0 +1,11 @@
+{
+  "hiltSource": 1,
+  "name": "FitGirl · A–Z catalog",
+  "replaces": ["vinikjkkj/game-links-collection"],
+  "catalog": {
+    "type": "pagedLinks",
+    "url": "https://fitgirl-repacks.site/all-my-repacks-a-z/",
+    "links": "#lcp_instance_0 > li > a[href]",
+    "pageParameter": "lcp_page0"
+  }
+}
