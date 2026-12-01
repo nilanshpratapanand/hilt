@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Net.Http;
 using System.Threading.Tasks;
 using System.Globalization;
@@ -190,6 +190,13 @@ internal sealed class MediaWeather : IDisposable
                 // Explicit play or pause works with more players than the toggle does.
                 bool done = wasPlaying ? await current.TryPauseAsync() : await current.TryPlayAsync();
                 if (!done) await current.TryTogglePlayPauseAsync();
+                // Some players (browsers with a stale tab session) say "done" and do nothing. If the state did not change,
+                // press the system Play/Pause media key as well.
+                await System.Threading.Tasks.Task.Delay(500);
+                var after = current.GetPlaybackInfo();
+                bool nowPlaying = after != null &&
+                    after.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
+                if (nowPlaying == wasPlaying) OverlayHost.Keys(0xB3);
             }
         }
         catch (System.Exception) {}
@@ -211,6 +218,13 @@ internal sealed class MediaWeather : IDisposable
                 var media = await current.TryGetMediaPropertiesAsync();
                 string name = String.IsNullOrWhiteSpace(media.Title) ? "" : media.Title;
                 title = String.IsNullOrWhiteSpace(media.Artist) ? name : (name == "" ? media.Artist : name + " · " + media.Artist);
+                if (BrowserMedia.IsBrowser(current.SourceAppUserModelId))
+                {
+                    // The browser's media session can be stale: trust the video that is open and the real audio level.
+                    string seen = BrowserMedia.Better(name);
+                    if (seen != null && seen.Length > 0) title = seen;
+                    if (!playing && Volume.Peak() > 0.015f) playing = true;
+                }
             }
         }
         catch

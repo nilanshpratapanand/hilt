@@ -152,6 +152,15 @@ fn start(path: &Path) -> Result<()> {
     Err("Hilt's native overlay did not become ready.".into())
 }
 
+/// One desktop-bar widget: shown or hidden, and an optional colour (empty = automatic).
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "PascalCase", default)]
+pub struct WidgetStyle {
+    pub id: String,
+    pub show: bool,
+    pub color: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase", default)]
 pub struct WidgetPrefs {
@@ -188,6 +197,15 @@ pub struct WidgetPrefs {
     #[serde(rename = "EstimateWeatherByIP")]
     pub estimate_weather_by_ip: bool,
     pub fahrenheit: bool,
+    pub widgets: Vec<WidgetStyle>,
+    pub bar_corner_radius: i32,
+    pub edge_gap: i32,
+    pub sync_taskbar: bool,
+    pub solid_bar: bool,
+    pub keep_windows_taskbar: bool,
+    pub float_over_windows: bool,
+    pub extra_apps: Vec<String>,
+    pub hidden_apps: Vec<String>,
 }
 
 impl Default for WidgetPrefs {
@@ -225,6 +243,15 @@ impl Default for WidgetPrefs {
             weather_city: String::new(),
             estimate_weather_by_ip: true,
             fahrenheit: false,
+            widgets: Vec::new(),
+            bar_corner_radius: 0,
+            edge_gap: 0,
+            sync_taskbar: true,
+            solid_bar: false,
+            keep_windows_taskbar: false,
+            float_over_windows: false,
+            extra_apps: Vec::new(),
+            hidden_apps: Vec::new(),
         }
     }
 }
@@ -238,7 +265,7 @@ impl WidgetPrefs {
             self.workspace_names = "1".into();
         }
         if !matches!(self.desktop_position.as_str(), "top" | "bottom" | "left" | "right") { self.desktop_position = "top".into(); }
-        self.height = self.height.clamp(22, 60);
+        self.height = self.height.clamp(16, 60);
         self.font_size = self.font_size.clamp(8, 16);
         self.media_width = self.media_width.clamp(50, 600);
         self.corner_radius = self.corner_radius.clamp(1, 25);
@@ -247,6 +274,25 @@ impl WidgetPrefs {
         self.sample_seconds = self.sample_seconds.clamp(2, 30);
         self.warning_percent = self.warning_percent.clamp(10, 99);
         self.critical_percent = self.critical_percent.clamp(self.warning_percent.max(10), 100);
+        self.bar_corner_radius = self.bar_corner_radius.clamp(0, 30);
+        self.edge_gap = self.edge_gap.clamp(0, 30);
+        // The older on/off switches (also used by this window) win when they disagree with the
+        // per-widget list, so a switch flipped here still takes effect on the bar.
+        let legacy = [
+            ("cpu", self.cpu),
+            ("ram", self.memory),
+            ("gpu-temp", self.gpu),
+            ("battery", self.battery),
+            ("tray", self.tray),
+            ("workspaces", self.workspaces),
+            ("media", self.media),
+            ("weather", self.weather),
+        ];
+        for (id, on) in legacy {
+            if let Some(w) = self.widgets.iter_mut().find(|w| w.id == id) {
+                w.show = on;
+            }
+        }
     }
 }
 

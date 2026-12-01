@@ -717,3 +717,130 @@ internal class Field : Control
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
     }
 }
+
+// One bar widget: its name, a colour dot (click to pick, right-click for automatic) and the show/hide switch.
+internal class WidgetRow : Control
+{
+    bool hot;
+    internal bool Checked;
+    internal string Hex;
+    internal event EventHandler Changed, ColorClicked, ColorReset;
+    internal WidgetRow(string text, bool on, string hex)
+    {
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.ResizeRedraw | ControlStyles.Selectable,
+                 true);
+        Text = text;
+        Checked = on;
+        Hex = hex ?? "";
+        Font = Ui.F(10f, false);
+        Cursor = Cursors.Hand;
+        TabStop = true;
+        Height = Ui.U(44);
+    }
+    Rectangle Dot()
+    {
+        int d = Ui.U(22);
+        return new Rectangle(Width - Ui.U(40) - Ui.U(16) - Ui.U(14) - d, (Height - d) / 2, d, d);
+    }
+    protected override void OnMouseEnter(EventArgs e) { hot = true; Invalidate(); base.OnMouseEnter(e); }
+    protected override void OnMouseLeave(EventArgs e) { hot = false; Invalidate(); base.OnMouseLeave(e); }
+    protected override bool IsInputKey(Keys k) { return k == Keys.Space || k == Keys.Enter || base.IsInputKey(k); }
+    void Flip()
+    {
+        Checked = !Checked;
+        Invalidate();
+        if (Changed != null)
+            Changed(this, EventArgs.Empty);
+    }
+    protected override void OnMouseUp(MouseEventArgs e)
+    {
+        var dot = Dot();
+        dot.Inflate(Ui.U(6), Ui.U(8));
+        if (dot.Contains(e.Location))
+        {
+            if (e.Button == MouseButtons.Right)
+            {
+                if (ColorReset != null) ColorReset(this, EventArgs.Empty);
+            }
+            else if (ColorClicked != null)
+                ColorClicked(this, EventArgs.Empty);
+        }
+        else if (e.Button == MouseButtons.Left)
+            Flip();
+        base.OnMouseUp(e);
+    }
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        if (e.KeyCode == Keys.Space || e.KeyCode == Keys.Enter)
+        {
+            Flip();
+            e.Handled = true;
+        }
+        base.OnKeyDown(e);
+    }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.Clear(Parent != null ? Parent.BackColor : Ui.Bg);
+        Ui.Smooth(g);
+        Ui.Fill(g, new RectangleF(.5f, .5f, Width - 1, Height - 1), Ui.U(12), hot ? Ui.Raised : Ui.Card,
+                Focused && ShowFocusCues ? Ui.Accent : Ui.Line);
+        var dot = Dot();
+        Ui.Text(g, Text, Font, Checked ? Ui.Ink : Ui.Muted, new Rectangle(Ui.U(16), 0, dot.X - Ui.U(24), Height),
+                TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
+        if (Hex.Length > 0)
+        {
+            Color c = Color.Gray;
+            try { c = ColorTranslator.FromHtml(Hex); } catch { }
+            Ui.Fill(g, new RectangleF(dot.X, dot.Y, dot.Width, dot.Height), dot.Width / 2f, c, Ui.Hover);
+        }
+        else
+        {
+            using (var pen = new Pen(Ui.Muted, Math.Max(1, Ui.U(1))) { DashStyle = System.Drawing.Drawing2D.DashStyle.Dot })
+                g.DrawEllipse(pen, dot.X + .5f, dot.Y + .5f, dot.Width - 1, dot.Height - 1);
+            Ui.Text(g, "A", Ui.F(8f, true), Ui.Muted, dot, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+        }
+        int tw = Ui.U(40), th = Ui.U(22), tx = Width - tw - Ui.U(16), ty = (Height - th) / 2;
+        Ui.Fill(g, new RectangleF(tx, ty, tw, th), th / 2f, Checked ? Ui.Accent : Color.FromArgb(62, 67, 75),
+                Color.Transparent);
+        int k = th - Ui.U(8);
+        using (var b = new SolidBrush(Checked ? Ui.AccentInk : Color.FromArgb(205, 208, 214)))
+            g.FillEllipse(b, tx + (Checked ? tw - k - Ui.U(4) : Ui.U(4)), ty + Ui.U(4), k, k);
+    }
+}
+
+internal class ActionRow : Control
+{
+    bool hot;
+    internal event EventHandler Clicked;
+    internal ActionRow(string text)
+    {
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.ResizeRedraw,
+                 true);
+        Text = text;
+        Font = Ui.F(10f, false);
+        Cursor = Cursors.Hand;
+        Height = Ui.U(44);
+    }
+    protected override void OnMouseEnter(EventArgs e) { hot = true; Invalidate(); base.OnMouseEnter(e); }
+    protected override void OnMouseLeave(EventArgs e) { hot = false; Invalidate(); base.OnMouseLeave(e); }
+    protected override void OnClick(EventArgs e)
+    {
+        if (Clicked != null)
+            Clicked(this, EventArgs.Empty);
+        base.OnClick(e);
+    }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.Clear(Parent != null ? Parent.BackColor : Ui.Bg);
+        Ui.Smooth(g);
+        Ui.Fill(g, new RectangleF(.5f, .5f, Width - 1, Height - 1), Ui.U(12), hot ? Ui.Raised : Ui.Card, Ui.Line);
+        Ui.Text(g, Text, Font, Ui.Accent, new Rectangle(Ui.U(16), 0, Width - Ui.U(60), Height),
+                TextFormatFlags.VerticalCenter | TextFormatFlags.Left);
+        Ui.Text(g, "+", Ui.F(14f, true), Ui.Accent, new Rectangle(Width - Ui.U(44), 0, Ui.U(28), Height),
+                TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter);
+    }
+}

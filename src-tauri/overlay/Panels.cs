@@ -157,12 +157,18 @@ internal static class Panels
                 edited.DesktopPosition = new[] { "top", "bottom", "left", "right" }[edge.Index];
                 apply();
             };
-            var size = Ui.Add(col, new SliderRow("Bar size", 22, 60, edited.Height, "px"), Ui.U(6));
+            var size = Ui.Add(col, new SliderRow("Bar size", 16, 60, edited.Height, "px"), Ui.U(6));
             size.Committed += delegate { edited.Height = size.Value; apply(); };
             var font = Ui.Add(col, new SliderRow("Font size", 8, 16, edited.FontSize, "pt"), Ui.U(6));
             font.Committed += delegate { edited.FontSize = font.Value; apply(); };
             var margin = Ui.Add(col, new SliderRow("Side margin", 0, 80, edited.HorizontalMargin, "px"), Ui.U(6));
             margin.Committed += delegate { edited.HorizontalMargin = margin.Value; apply(); };
+            var barCorners = Ui.Add(col, new SliderRow("Bar corners", 0, 30, edited.BarCornerRadius, "px"), Ui.U(6));
+            barCorners.Committed += delegate { edited.BarCornerRadius = barCorners.Value; apply(); };
+            var edgeGap = Ui.Add(col, new SliderRow("Gap from screen edge", 0, 30, edited.EdgeGap, "px"), Ui.U(6));
+            edgeGap.Committed += delegate { edited.EdgeGap = edgeGap.Value; apply(); };
+            var chipCorners = Ui.Add(col, new SliderRow("Button corners", 1, 25, edited.CornerRadius, "px"), Ui.U(6));
+            chipCorners.Committed += delegate { edited.CornerRadius = chipCorners.Value; apply(); };
             toggle("Follow the Windows light / dark theme", edited.FollowWindowsTheme, v => edited.FollowWindowsTheme = v);
             Func<string, Func<string>, Action<string>, ColorRow> swatch = (name, get, set) =>
             {
@@ -183,15 +189,68 @@ internal static class Panels
             };
             swatch("Bar color", () => edited.Background, v => edited.Background = v);
             swatch("Meter color", () => edited.AccentColor, v => edited.AccentColor = v);
-            Ui.Add(col, new Head("Show on the bar"), 0);
-            toggle("Processor usage", edited.Cpu, v => edited.Cpu = v);
-            toggle("Memory usage", edited.Memory, v => edited.Memory = v);
-            toggle("Graphics temperature", edited.Gpu, v => edited.Gpu = v);
-            toggle("Battery level", edited.Battery, v => edited.Battery = v);
-            toggle("System tray", edited.Tray, v => edited.Tray = v);
-            toggle("Workspaces", edited.Workspaces, v => edited.Workspaces = v);
-            toggle("Now playing", edited.Media, v => edited.Media = v);
-            toggle("Weather", edited.Weather, v => edited.Weather = v);
+            Ui.Add(col, new Head("Widgets"), 0);
+            Ui.Add(col, new Label { Height = Ui.U(40), ForeColor = Ui.Muted, BackColor = Ui.Bg, Font = Ui.F(9f, false),
+                                    Text = "Switch to show or hide. Click the dot to pick a colour; right-click it to go back to automatic (A)." }, 0);
+            for (int index = 0; index < Preferences.WidgetIds.Length; index++)
+            {
+                string id = Preferences.WidgetIds[index];
+                var style = edited.Widgets.First(w => w.Id == id);
+                var row = Ui.Add(col, new WidgetRow(Preferences.WidgetNames[index], style.Show, style.Color), Ui.U(6));
+                row.Changed += delegate { edited.SetWidget(id, row.Checked, row.Hex); apply(); };
+                row.ColorClicked += delegate
+                {
+                    Color start = Color.White;
+                    try { if (row.Hex.Length > 0) start = ColorTranslator.FromHtml(row.Hex); } catch { }
+                    using (var picker = new ColorDialog { Color = start, FullOpen = true })
+                        if (f.Dialog(picker) == DialogResult.OK)
+                        {
+                            row.Hex = ColorTranslator.ToHtml(picker.Color);
+                            row.Invalidate();
+                            edited.SetWidget(id, row.Checked, row.Hex);
+                            apply();
+                        }
+                };
+                row.ColorReset += delegate
+                {
+                    row.Hex = "";
+                    row.Invalidate();
+                    edited.SetWidget(id, row.Checked, "");
+                    apply();
+                };
+            }
+            Ui.Add(col, new Head("Pinned apps"), 0);
+            var sync = Ui.Add(col, new ToggleRow("Sync with the Windows taskbar", edited.SyncTaskbar), Ui.U(6));
+            sync.Changed += delegate
+            {
+                edited.SyncTaskbar = sync.Checked;
+                apply();
+                f.BeginInvoke((Action)build);
+            };
+            foreach (var app in PinnedApps.All(edited))
+            {
+                var pinned = app;
+                var line = Ui.Add(col, new ToggleRow(pinned.Name + (pinned.Extra ? "  (added by you)" : ""),
+                                                     !edited.HiddenApps.Contains(pinned.Name)), Ui.U(6));
+                line.Changed += delegate
+                {
+                    var hidden = edited.HiddenApps.Where(n => n != pinned.Name).ToList();
+                    if (!line.Checked) hidden.Add(pinned.Name);
+                    edited.HiddenApps = hidden.ToArray();
+                    apply();
+                };
+            }
+            var add = Ui.Add(col, new ActionRow("Add an app to the bar"), Ui.U(6));
+            add.Clicked += delegate
+            {
+                using (var d = new OpenFileDialog { Filter = "Apps and shortcuts|*.exe;*.lnk", Title = "Add an app to the bar" })
+                    if (f.Dialog(d) == DialogResult.OK)
+                    {
+                        edited.ExtraApps = edited.ExtraApps.Concat(new[] { d.FileName }).ToArray();
+                        apply();
+                        f.BeginInvoke((Action)build);
+                    }
+            };
             col.ResumeLayout();
         };
         var poll = new Timer { Interval = 700 };

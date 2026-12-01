@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -68,10 +68,12 @@ internal sealed class OverlayHost : Form
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
                 using (var host = new OverlayHost(args[0], Int32.Parse(args[1]))) Application.Run();
+                TaskbarControl.Restore();
                 return 0;
             }
             catch (Exception e)
             {
+                TaskbarControl.Restore();
                 File.WriteAllText(Path.Combine(args[0], "overlay-error.txt"), e.ToString());
                 return 1;
             }
@@ -107,6 +109,8 @@ internal sealed class OverlayHost : Form
         restoreIcon.MouseClick += delegate(object sender, MouseEventArgs e) {
             if (e.Button == MouseButtons.Left) ToggleVisibility();
         };
+        TaskbarControl.Repair(root);
+        if (!Pref.KeepWindowsTaskbar) TaskbarControl.Hide();
         BuildBars();
         AutoTile.Start();
         timer.Interval = 750;

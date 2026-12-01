@@ -2,9 +2,136 @@ using System;
 using System.IO;
 using System.ComponentModel;
 using System.Collections.Generic;
+using System.Linq;
+using System.Drawing;
+
+public class WidgetStyle
+{
+    public string Id { get; set; }
+    public bool Show { get; set; }
+    public string Color { get; set; }
+}
 
 public class Preferences
 {
+    internal static readonly string[] WidgetIds = {
+        "start", "task-view", "launcher", "search", "widgets", "notifications", "desktop", "pinned-apps", "workspaces", "media", "focused-title",
+        "cpu", "ram", "gpu", "gpu-temp", "cpu-temp", "weather", "battery", "location", "audio", "tray", "power", "clock"
+    };
+    internal static readonly string[] WidgetNames = {
+        "Start button", "Task view button", "Script launcher button", "Search button", "Widgets button", "Notification centre button", "Show desktop button", "Taskbar buttons (pinned and running)", "Workspaces", "Now playing",
+        "Focused window title", "Processor usage", "Memory usage", "Graphics usage", "Graphics temperature", "Processor temperature",
+        "Weather", "Battery level", "Location button", "Volume button", "System tray", "Power button", "Clock"
+    };
+    [Category("Desktop widgets")]
+    public WidgetStyle[] Widgets { get; set; }
+    [Category("Appearance")]
+    public int BarCornerRadius { get; set; }
+    [Category("Appearance")]
+    public int EdgeGap { get; set; }
+    // Off by default: the bar is a set of floating pills. On brings back one solid full-width bar.
+    [Category("Appearance")]
+    public bool SolidBar { get; set; }
+    // Off by default: Hilt hides the Windows taskbar and reserves the screen edge itself.
+    [Category("Pinned apps")]
+    public bool KeepWindowsTaskbar { get; set; }
+    [Category("Pinned apps")]
+    public bool FloatOverWindows { get; set; }
+    [Category("Pinned apps")]
+    public bool SyncTaskbar { get; set; }
+    [Category("Pinned apps")]
+    public string[] ExtraApps { get; set; }
+    [Category("Pinned apps")]
+    public string[] HiddenApps { get; set; }
+    WidgetStyle Find(string id)
+    {
+        return Widgets == null ? null : Widgets.FirstOrDefault(w => w.Id == id);
+    }
+    internal bool On(string id)
+    {
+        var w = Find(id);
+        return w == null || w.Show;
+    }
+    internal Color? ColorOf(string id)
+    {
+        var w = Find(id);
+        if (w == null || String.IsNullOrWhiteSpace(w.Color))
+            return null;
+        try
+        {
+            return ColorTranslator.FromHtml(w.Color);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+    internal void SetWidget(string id, bool show, string color)
+    {
+        EnsureWidgets();
+        var w = Find(id);
+        w.Show = show;
+        w.Color = color ?? "";
+        SyncLegacy();
+    }
+    bool Legacy(string id)
+    {
+        switch (id)
+        {
+        case "cpu": return Cpu;
+        case "ram": return Memory;
+        case "gpu-temp": return Gpu;
+        case "battery": return Battery;
+        case "tray": return Tray;
+        case "workspaces": return Workspaces;
+        case "media": return Media;
+        case "weather": return Weather;
+        case "cpu-temp":
+        case "search":
+        case "widgets":
+        case "notifications":
+        case "desktop": return false;
+        default: return true;
+        }
+    }
+    void SyncLegacy()
+    {
+        Cpu = On("cpu");
+        Memory = On("ram");
+        Gpu = On("gpu-temp");
+        Battery = On("battery");
+        Tray = On("tray");
+        Workspaces = On("workspaces");
+        Media = On("media");
+        Weather = On("weather");
+    }
+    void EnsureWidgets()
+    {
+        var list = new List<WidgetStyle>();
+        if (Widgets != null)
+            foreach (var w in Widgets)
+                if (w != null && !String.IsNullOrEmpty(w.Id) && WidgetIds.Contains(w.Id) && !list.Any(x => x.Id == w.Id))
+                    list.Add(w);
+        foreach (var id in WidgetIds)
+            if (!list.Any(x => x.Id == id))
+                list.Add(new WidgetStyle { Id = id, Show = Legacy(id), Color = "" });
+        foreach (var w in list)
+        {
+            if (w.Color == null)
+                w.Color = "";
+            if (w.Color.Length > 0)
+                try
+                {
+                    ColorTranslator.FromHtml(w.Color);
+                }
+                catch
+                {
+                    w.Color = "";
+                }
+        }
+        Widgets = list.OrderBy(w => Array.IndexOf(WidgetIds, w.Id)).ToArray();
+        SyncLegacy();
+    }
     [Category("Appearance")]
     public string Background { get; set; }
     [Category("Appearance")]
@@ -74,6 +201,11 @@ public class Preferences
     {
         DesktopPosition = "top";
         CornerRadius = 7;
+        BarCornerRadius = 0;
+        EdgeGap = 0;
+        SyncTaskbar = true;
+        ExtraApps = new string[0];
+        HiddenApps = new string[0];
         HorizontalPadding = 5;
         AccentColor = "#91c290";
         WarningColor = "#F0AD4E";
@@ -100,13 +232,18 @@ public class Preferences
             FontFamily = "Consolas";
         if (WorkspaceNames == null)
             WorkspaceNames = "1";
-        Height = Math.Max(22, Math.Min(60, Height));
+        Height = Math.Max(16, Math.Min(60, Height));
         var edge = (DesktopPosition ?? "").Trim().ToLowerInvariant();
         DesktopPosition = edge == "bottom" || edge == "left" || edge == "right" ? edge : "top";
         MediaWidth = Math.Max(50, Math.Min(600, MediaWidth));
         if (PinnedTrayIcons == null)
             PinnedTrayIcons = new string[0];
         CornerRadius = Math.Max(1, Math.Min(25, CornerRadius));
+        BarCornerRadius = Math.Max(0, Math.Min(30, BarCornerRadius));
+        EdgeGap = Math.Max(0, Math.Min(30, EdgeGap));
+        ExtraApps = (ExtraApps ?? new string[0]).Where(a => !String.IsNullOrWhiteSpace(a)).Distinct().ToArray();
+        HiddenApps = (HiddenApps ?? new string[0]).Where(a => !String.IsNullOrWhiteSpace(a)).Distinct().ToArray();
+        EnsureWidgets();
         HorizontalPadding = Math.Max(1, Math.Min(40, HorizontalPadding));
         HorizontalMargin = Math.Max(0, Math.Min(80, HorizontalMargin));
         foreach (var color in new[] { Background, AccentColor, WarningColor, CriticalColor })
