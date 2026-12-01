@@ -24,6 +24,10 @@ pub struct Progress {
     pub seeders: u64,
     /// The torrent's metadata is still being fetched from peers (magnet links).
     pub metadata: bool,
+    /// Unpack / install only: `total` is a guess from the archive size, so show "~".
+    pub estimated: bool,
+    /// Unpack / install only: "unpack" or "install" (empty while downloading).
+    pub phase: &'static str,
 }
 
 struct Session {
@@ -194,6 +198,7 @@ pub fn fetch(
             seeders: num("numSeeders"),
             // A magnet first downloads its metadata as a torrent with no info name yet.
             metadata: s.get("bittorrent").is_some() && s["bittorrent"]["info"]["name"].is_null() && file.urls[0].starts_with("magnet:"),
+            ..Default::default()
         }) && s["status"] != "complete" {
             // shutdown alone has a grace period during which aria2 keeps downloading.
             session.call("forcePause", vec![gid.clone()])?;

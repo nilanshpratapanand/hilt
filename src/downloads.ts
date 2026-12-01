@@ -34,7 +34,7 @@ type Job = {
   source: string | null;
   engine: Engine;
   scores: { source: string; speed: number | null }[];
-  progress: { done: number; total: number; speed: number; connections: number; seeders?: number; metadata?: boolean };
+  progress: { done: number; total: number; speed: number; connections: number; seeders?: number; metadata?: boolean; estimated?: boolean; phase?: string };
 };
 type Kind = 'direct' | 'hoster' | 'torrent' | 'unsupported';
 type Mirror = { host: string; kind: Kind; uris: string[]; provider: string; release: string; size: string | null };
@@ -477,6 +477,11 @@ function sourcesView() {
   </div>`;
 }
 
+/** "Installing" while a repack's setup runs, otherwise the stage name. */
+function stateLabel(j: Job) {
+  return j.stage === 'extracting' && j.progress.phase === 'install' ? 'Installing' : labels[j.stage];
+}
+
 function jobRow(j: Job) {
   const p = j.progress;
   const pct = p.total ? Math.min(100, (100 * p.done) / p.total) : 0;
@@ -493,15 +498,18 @@ function jobRow(j: Job) {
       ? [p.total ? `${bytes(p.done)} of ${bytes(p.total)}` : p.done ? bytes(p.done) : '', j.engine === 'idm' ? 'in IDM' : p.speed ? `${bytes(p.speed)}/s` : '', eta(j), j.parts > 1 ? `part ${j.part} of ${j.parts}` : '']
           .filter(Boolean)
           .join(' · ') || waiting(j)
-      : j.stage === 'failed' ? plain(j.detail) : j.detail;
+      : j.stage === 'failed' ? plain(j.detail)
+      : j.stage === 'extracting' && p.total
+        ? [`${p.phase === 'install' ? 'Installing' : 'Unpacking'} ${p.estimated ? '~' : ''}${pct.toFixed(0)}%`, p.estimated ? `${bytes(p.done)} written` : `${bytes(p.done)} of ${bytes(p.total)}`, p.speed ? `${bytes(p.speed)}/s` : '', j.detail].filter(Boolean).join(' · ')
+        : j.detail;
   return `<article class="dl-job ${selectedId === j.id ? 'sel' : ''} ${j.stage}" data-dl="details" data-id="${esc(j.id)}">
     <div class="dl-job-top">
-      <div class="dl-job-name"><strong>${esc(j.name)}</strong><span class="dl-state ${j.stage}">${labels[j.stage]}</span>${j.source ? `<span class="dl-from">${esc(j.source)}</span>` : ''}${j.engine === 'idm' ? '<span class="dl-from">IDM</span>' : ''}</div>
+      <div class="dl-job-name"><strong>${esc(j.name)}</strong><span class="dl-state ${j.stage}">${stateLabel(j)}</span>${j.source ? `<span class="dl-from">${esc(j.source)}</span>` : ''}${j.engine === 'idm' ? '<span class="dl-from">IDM</span>' : ''}</div>
       <div class="dl-job-actions">${ctl}
         ${j.stage === 'ready' ? `<button class="pill ghost sm" data-dl="link" data-id="${esc(j.id)}">Choose game .exe</button>` : ''}
         ${j.game ? `<button class="pill ghost sm" data-action="open-game" data-id="${esc(j.game)}">Open game</button>` : ''}
         ${act('folder', 'Open folder', 'folderOpen')}
-        ${['ready', 'complete'].includes(j.stage) ? act('forget', 'Clear from list', 'x') : ['queued', 'paused', 'failed'].includes(j.stage) ? act('forget', 'Cancel and delete downloaded parts', 'x') : ''}
+        ${['ready', 'complete'].includes(j.stage) ? act('forget', j.game ? 'Clear from list (the game stays installed)' : 'Remove and delete all files', 'x') : ['queued', 'paused', 'failed'].includes(j.stage) ? act('forget', 'Remove and delete all files', 'x') : ''}
       </div>
     </div>
     ${moving ? `<div class="dl-track ${p.total ? '' : 'indef'} ${waiting(j) ? 'stalled' : ''}"><i style="width:${pct}%"></i></div>` : ''}
@@ -608,8 +616,9 @@ function hero() {
   const peak = peaks.get(j.id) ?? 0;
   const pct = p.total ? Math.min(100, (100 * p.done) / p.total) : 0;
   const left = p.speed && p.total > p.done ? (p.total - p.done) / p.speed : 0;
+  const approx = p.estimated ? '~' : '';
   const unpack = j.stage === 'extracting' || j.stage === 'importing';
-  const title = unpack ? labels[j.stage] : j.stage === 'downloading' ? 'Downloading' : labels[j.stage];
+  const title = stateLabel(j);
   const pause = ['queued', 'preparing', 'downloading'].includes(j.stage)
     ? `<button class="dl-hero-pause" data-dl="pause" data-id="${esc(j.id)}" title="Pause" aria-label="Pause">${icon('pause', 18)}</button>`
     : '';
@@ -626,9 +635,9 @@ function hero() {
         ${isTorrent(j) ? stat(p.seeders ? String(p.seeders) : '0', 'Seeders') : stat(p.connections ? String(p.connections) : '—', 'Connections')}
       </div>
       <div class="dl-hero-progress">
-        <div class="dl-hero-row"><span>${unpack ? 'Unpacking with HatchZip' : `${esc(j.source ?? 'Starting')} · ${pct.toFixed(0)}%`}</span><span>${p.total ? `${bytes(p.done)} / ${bytes(p.total)}` : ''}</span></div>
-        <div class="dl-track big ${unpack || !p.total ? 'indef' : ''} ${waiting(j) ? 'stalled' : ''}"><i style="width:${pct}%"></i></div>
-        <div class="dl-hero-row"><span>${left ? hms(left) + ' remaining' : unpack ? 'Almost there' : esc(waiting(j) || 'Starting…')}</span>${pause}</div>
+        <div class="dl-hero-row"><span>${unpack ? `${p.phase === 'install' ? 'Installing' : 'Unpacking with HatchZip'}${p.total ? ` · ${approx}${pct.toFixed(0)}%` : ''}` : `${esc(j.source ?? 'Starting')} · ${pct.toFixed(0)}%`}</span><span>${p.total ? (p.estimated ? `${bytes(p.done)} written` : `${bytes(p.done)} / ${bytes(p.total)}`) : ''}</span></div>
+        <div class="dl-track big ${!p.total ? 'indef' : ''} ${waiting(j) ? 'stalled' : ''}"><i style="width:${pct}%"></i></div>
+        <div class="dl-hero-row"><span>${left ? approx + hms(left) + ' remaining' : unpack ? (p.total ? 'Finishing up…' : 'Working…') : esc(waiting(j) || 'Starting…')}</span>${pause}</div>
       </div>
     </div>
   </section>`;

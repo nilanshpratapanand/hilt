@@ -17,6 +17,7 @@ use std::{
     process::{Command, Stdio},
     sync::{Condvar, Mutex},
     thread,
+    time::{Duration, Instant},
 };
 use tauri::{AppHandle, Emitter, Manager, State, Url};
 use uuid::Uuid;
@@ -369,7 +370,7 @@ fn enqueue(
 }
 
 #[tauri::command]
-pub fn control_download(st: State<'_, Downloads>, id: String, action: String) -> Result<()> {
+pub fn control_download(st: State<'_, Downloads>, library: State<'_, AppState>, id: String, action: String) -> Result<()> {
     st.owner()?;
     if action == "update" {
         let job = st
@@ -427,10 +428,12 @@ pub fn control_download(st: State<'_, Downloads>, id: String, action: String) ->
             return Err(e);
         }
         drop(jobs);
-        // Complete and Ready jobs hold an installed game (or its installer); keep those.
-        // Anything earlier is partial data that can no longer be resumed.
-        if job.game.is_none() && matches!(job.stage, Stage::Paused | Stage::Failed | Stage::Queued) && own_folder(&job) {
-            thread::spawn(move || { let _ = fs::remove_dir_all(&job.folder); });
+        // Removing a download removes everything it put on disk: parts, unpacked files and any
+        // half-finished install. Only a game already added to the library is kept; the game
+        // menu's Uninstall handles that one.
+        let in_library = job.game.as_deref().is_some_and(|g| library.game(g).is_ok());
+        if !in_library && matches!(job.stage, Stage::Paused | Stage::Failed | Stage::Queued | Stage::Ready | Stage::Complete) && own_folder(&job) {
+            thread::spawn(move || { remove_tree(&job.folder); });
         }
         return Ok(());
     }
@@ -617,6 +620,18 @@ pub(crate) fn game_title(release: &str) -> String {
     crate::dl_sources::browse::display_name(release.trim()).to_string()
 }
 
+/// Delete a folder and everything in it. A scanner or a process that just exited can hold a file
+/// for a moment, so try again for several seconds. True when the folder is gone.
+fn remove_tree(dir: &Path) -> bool {
+    for _ in 0..10 {
+        if !dir.exists() { return true; }
+        let _ = fs::remove_dir_all(dir);
+        if !dir.exists() { return true; }
+        thread::sleep(Duration::from_secs(1));
+    }
+    false
+}
+
 /// A folder Hilt made for this job (`<slug>-<id prefix>`), so deleting it can't hit anything else.
 fn own_folder(job: &Job) -> bool {
     job.folder.file_name().is_some_and(|n| n.to_string_lossy().ends_with(&format!("-{}", &job.id[..8.min(job.id.len())])))
@@ -690,6 +705,73 @@ fn is_archive(p: &Path) -> bool {
     ]
     .iter()
     .any(|ext| name.ends_with(ext))
+}
+
+/// Bytes under a folder; 0 while it doesn't exist yet.
+fn tree_bytes(dir: &Path) -> u64 {
+    walk_files(dir).unwrap_or_default().iter().filter_map(|f| fs::metadata(f).ok()).map(|m| m.len()).sum()
+}
+
+/// How much an unpack or install will write: exact for one zip, otherwise `guess` times the
+/// bytes already on disk in `source`. The bool says whether it is exact.
+fn expected_size(archives: &[PathBuf], source: &Path, guess: f64) -> (u64, bool) {
+    if let [one] = archives
+        && one.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip"))
+        && let Ok(f) = fs::File::open(one)
+        && let Ok(mut z) = zip::ZipArchive::new(f)
+    {
+        let total: u64 = (0..z.len()).filter_map(|i| z.by_index_raw(i).ok().map(|e| e.size())).sum();
+        if total > 0 {
+            return (total, true);
+        }
+    }
+    ((tree_bytes(source) as f64 * guess) as u64, false)
+}
+
+/// The total to show. A guess never reaches 100% and grows when it was too low.
+fn shown_total(done: u64, total: u64, exact: bool) -> u64 {
+    if exact {
+        total.max(done)
+    } else if done.saturating_mul(100) >= total.saturating_mul(97) {
+        done / 97 * 100 + 1
+    } else {
+        total
+    }
+}
+
+/// Publish how much `dir` has grown, as this job's progress.
+fn report_growth(st: &Downloads, id: &str, dir: &Path, total: u64, exact: bool, phase: &'static str, prev: &mut (Instant, u64)) {
+    let done = tree_bytes(dir);
+    let speed = (done.saturating_sub(prev.1) as f64 / prev.0.elapsed().as_secs_f64().max(0.001)) as u64;
+    *prev = (Instant::now(), done);
+    let mut jobs = st.jobs.lock().unwrap();
+    if let Some(j) = jobs.iter_mut().find(|j| j.id == id) {
+        j.progress = Progress { done, total: shown_total(done, total, exact), speed, estimated: !exact, phase, ..Default::default() };
+    }
+}
+
+/// Run a hidden child to the end while `dir` is measured for the progress bar.
+/// Returns (success, stderr).
+fn run_watched(st: &Downloads, id: &str, cmd: &mut Command, dir: &Path, total: u64, exact: bool) -> Result<(bool, String)> {
+    let mut child = hidden(cmd).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().map_err(err)?;
+    let mut pipe = child.stderr.take();
+    let reader = thread::spawn(move || {
+        let mut text = String::new();
+        if let Some(p) = pipe.as_mut() {
+            let _ = std::io::Read::read_to_string(p, &mut text);
+        }
+        text
+    });
+    let mut prev = (Instant::now(), tree_bytes(dir));
+    report_growth(st, id, dir, total, exact, "unpack", &mut prev);
+    let status = loop {
+        if let Some(s) = child.try_wait().map_err(err)? {
+            break s;
+        }
+        thread::sleep(Duration::from_millis(700));
+        report_growth(st, id, dir, total, exact, "unpack", &mut prev);
+    };
+    Ok((status.success(), reader.join().unwrap_or_default()))
 }
 
 fn walk_files(root: &Path) -> Result<Vec<PathBuf>> {
@@ -779,7 +861,10 @@ fn installed_exe(st: &Downloads, job: &Job, source: &Path, cache: &Path) -> Resu
             Some(SetupKind::Nsis) => format!("/D={}", dest.display()),
             None => String::new(),
         };
-        let code = run_installer(&setup, &args, dir, true, || {})?;
+        let (total, exact) = expected_size(&[], source, 2.2);
+        let mut prev = (Instant::now(), tree_bytes(&dest));
+        report_growth(st, &job.id, &dest, total, exact, "install", &mut prev);
+        let code = run_installer(&setup, &args, dir, true, || report_growth(st, &job.id, &dest, total, exact, "install", &mut prev))?;
         if code != 0 {
             return Err("The installer was closed before it finished. Retry to open it again.".into());
         }
@@ -794,10 +879,10 @@ fn installed_exe(st: &Downloads, job: &Job, source: &Path, cache: &Path) -> Resu
         // NSIS wants /D last and unquoted.
         SetupKind::Nsis => format!("/S /D={}", dest.display()),
     };
-    let code = run_installer(&setup, &args, dir, false, || {
-        let done = walk_files(&dest).unwrap_or_default().iter().filter_map(|f| fs::metadata(f).ok()).map(|m| m.len()).sum::<u64>();
-        let _ = st.edit(&job.id, |j| { j.detail = format!("Installing in the background: {:.1} GB so far.", done as f64 / (1u64 << 30) as f64); Ok(()) });
-    })?;
+    let (total, exact) = expected_size(&[], source, 2.2);
+    let mut prev = (Instant::now(), tree_bytes(&dest));
+    report_growth(st, &job.id, &dest, total, exact, "install", &mut prev);
+    let code = run_installer(&setup, &args, dir, false, || report_growth(st, &job.id, &dest, total, exact, "install", &mut prev))?;
     if code != 0 {
         return Err(format!("The installer stopped with code {code}.{}", if log.is_file() { format!(" Its log: {}", log.display()) } else { String::new() }));
     }
@@ -1099,20 +1184,20 @@ fn run_package(st: &Downloads, library: &AppState, job: &Job) -> Result<Option<S
                 })?;
                 return finish_progressive(st, library, job, &incoming, archive, &cache);
             }
-            let out = hidden(
+            let (total, exact) = expected_size(&archives, &incoming, 2.0);
+            let (ok, stderr) = run_watched(
+                st,
+                &job.id,
                 Command::new(hatch)
                     .args(["extract", "--keep-archive", "--quiet", "--output"])
                     .arg(&staging)
                     .args(&archives),
-            )
-            .stdin(Stdio::null())
-            .output()
-            .map_err(err)?;
-            if !out.status.success() {
-                return Err(format!(
-                    "HatchZip: {}",
-                    String::from_utf8_lossy(&out.stderr).trim()
-                ));
+                &staging,
+                total,
+                exact,
+            )?;
+            if !ok {
+                return Err(format!("HatchZip: {}", stderr.trim()));
             }
             fs::rename(staging, &game).map_err(err)?;
         }
@@ -1132,12 +1217,17 @@ fn finish_progressive(st: &Downloads, library: &AppState, job: &Job, incoming: &
                 j.detail = "Extracting and freeing archive space...".into();
                 Ok(())
             })?;
-            let out = hidden(Command::new(hatch)
-                .args(["extract", "--yes", "--verify-first", "--quiet", "--output"])
-                .arg(&staging).arg(archive))
-                .stdin(Stdio::null()).output().map_err(err)?;
-            if !out.status.success() {
-                return Err(format!("HatchZip: {}", String::from_utf8_lossy(&out.stderr).trim()));
+            let (total, exact) = expected_size(std::slice::from_ref(&archive.to_owned()), incoming, 2.0);
+            let (ok, stderr) = run_watched(
+                st,
+                &job.id,
+                Command::new(hatch).args(["extract", "--yes", "--verify-first", "--quiet", "--output"]).arg(&staging).arg(archive),
+                &staging,
+                total,
+                exact,
+            )?;
+            if !ok {
+                return Err(format!("HatchZip: {}", stderr.trim()));
             }
         }
         // HatchZip removes the archive after completion. A restart can land
@@ -1165,6 +1255,35 @@ mod tests {
         io::{BufRead, BufReader, Write},
         net::TcpListener,
     };
+
+    #[test]
+    fn shown_total_never_hits_100_on_a_guess() {
+        assert_eq!(shown_total(50, 100, false), 100);
+        assert_eq!(shown_total(50, 100, true), 100);
+        assert_eq!(shown_total(150, 100, true), 150);
+        let t = shown_total(150, 100, false);
+        assert!(t > 150 && 150 * 100 / t <= 97);
+        let t = shown_total(97, 100, false);
+        assert!(97 * 100 / t <= 97 && t > 97);
+    }
+
+    #[test]
+    fn expected_size_is_exact_for_one_zip() {
+        use std::io::Write;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.zip");
+        let mut z = zip::ZipWriter::new(fs::File::create(&path).unwrap());
+        let o = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        z.start_file("x.bin", o).unwrap();
+        z.write_all(&[0u8; 1000]).unwrap();
+        z.start_file("y.bin", o).unwrap();
+        z.write_all(&[0u8; 24]).unwrap();
+        z.finish().unwrap();
+        assert_eq!(expected_size(&[path.clone()], dir.path(), 2.0), (1024, true));
+        let (guess, exact) = expected_size(&[], dir.path(), 2.0);
+        assert!(!exact && guess > 0);
+        assert_eq!(tree_bytes(&dir.path().join("missing")), 0);
+    }
 
     #[test]
     fn download_paths_and_volumes() {
