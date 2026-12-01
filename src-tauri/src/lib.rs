@@ -24,6 +24,8 @@ mod overlay;
 mod rpg_party;
 mod relocate;
 mod sources;
+mod cloud_saves;
+mod fixes_cmd;
 mod saves;
 mod uninstall;
 mod unlock;
@@ -73,6 +75,21 @@ pub fn run() {
             app::overview,
             app::recover_installs,
             saves::game_saves,
+            cloud_saves::cloud_saves_folder,
+            cloud_saves::cloud_saves_set_folder,
+            cloud_saves::cloud_saves_status,
+            cloud_saves::cloud_saves_detect,
+            cloud_saves::cloud_saves_set_selection,
+            cloud_saves::cloud_saves_record_start,
+            cloud_saves::cloud_saves_record_stop,
+            cloud_saves::cloud_saves_backup,
+            cloud_saves::cloud_saves_restore,
+            cloud_saves::cloud_saves_games,
+            fixes_cmd::game_fixes,
+            fixes_cmd::fix_set,
+            fixes_cmd::fix_outcome,
+            fixes_cmd::fix_sharing,
+            fixes_cmd::fix_sync,
             dl_sources::download_sources,
             dl_sources::open_source_link,
             dl_sources::import_source_files,

@@ -136,6 +136,12 @@ pub fn forget(uri: &str) {
     LINKS.lock().unwrap().remove(uri);
 }
 
+/// Hosts whose page may need a person to pass a check (Cloudflare, DataNodes' captcha).
+pub fn can_verify(uri: &str) -> bool {
+    let (_, host) = classify(uri);
+    host.starts_with("FuckingFast") || host == "DataNodes"
+}
+
 pub fn verify_host(uri: &str) -> Result<()> {
     let (_, host) = classify(uri);
     let ff = host.starts_with("FuckingFast");

@@ -15,6 +15,9 @@ import { initPadNav } from './padnav';
 import { initMarket, installReshade, marketClick, marketHtml } from './looks-market';
 import './cheat-reports.css';
 import './motion.css';
+import './cloud-fixes.css';
+import { cloudSaves } from './cloud-saves';
+import { gameFixes } from './fixes-ui';
 import { initSfx, play, setMuted, sfxMuted, setVolume, sfxVolume, soundNames, type Sfx } from './sfx';
 
 // ---------------- state ----------------
@@ -250,6 +253,15 @@ type WidgetPrefs = {
   WeatherCity: string;
   EstimateWeatherByIP: boolean;
   Fahrenheit: boolean;
+  Widgets?: { Id: string; Show: boolean; Color: string }[];
+  BarCornerRadius?: number;
+  EdgeGap?: number;
+  SyncTaskbar?: boolean;
+  SolidBar?: boolean;
+  KeepWindowsTaskbar?: boolean;
+  FloatOverWindows?: boolean;
+  ExtraApps?: string[];
+  HiddenApps?: string[];
 };
 
 type OverlayStatus = {
@@ -338,7 +350,7 @@ async function mountOverlay() {
           <h2>Desktop bar appearance</h2>
           <label class="overlay-setting"><span>Desktop bar position</span><select name="desktop-edge"><option value="top">Top of screen</option><option value="bottom" ${w.DesktopPosition === 'bottom' ? 'selected' : ''}>Bottom of screen</option><option value="left" ${w.DesktopPosition === 'left' ? 'selected' : ''}>Left edge (vertical)</option><option value="right" ${w.DesktopPosition === 'right' ? 'selected' : ''}>Right edge (vertical)</option></select></label>
           <label class="overlay-setting"><input type="checkbox" name="desktop" ${status.desktop ? 'checked' : ''}> Show the desktop bar outside games</label>
-          <label class="overlay-range"><span>Bar size</span><input type="range" name="w-height" min="22" max="60" value="${w.Height}"><output data-out="w-height">${w.Height} px</output></label>
+          <label class="overlay-range"><span>Bar size</span><input type="range" name="w-height" min="16" max="60" value="${w.Height}"><output data-out="w-height">${w.Height} px</output></label>
           <label class="overlay-range"><span>Corner radius</span><input type="range" name="w-radius" min="1" max="25" value="${w.CornerRadius}"><output data-out="w-radius">${w.CornerRadius} px</output></label>
           <label class="overlay-range"><span>Font size</span><input type="range" name="w-font" min="8" max="16" value="${w.FontSize}"><output data-out="w-font">${w.FontSize} pt</output></label>
           <label class="overlay-range"><span>Side margin</span><input type="range" name="w-margin" min="0" max="80" value="${w.HorizontalMargin}"><output data-out="w-margin">${w.HorizontalMargin} px</output></label>
@@ -1695,6 +1707,8 @@ function gameMenu(anchor: HTMLElement) {
     } },
     { label: 'Open game folder', icon: 'folderOpen', run: () => api.openGameFolder(id).catch((e) => toast(errText(e), 'error')) },
     { label: 'Save backups…', icon: 'archive', run: () => saveBackups(id) },
+    { label: 'Cloud saves…', icon: 'archive', run: () => cloudSaves({ modal, toast, errText, h }, id, S.overview.games.find((g) => g.id === id)?.name ?? 'this game') },
+    { label: 'Fixes…', icon: 'sliders', run: () => gameFixes({ modal, toast, errText, h }, id, S.overview.games.find((g) => g.id === id)?.name ?? 'this game') },
     { label: 'Import a mod folder…', icon: 'folderPlus', run: () => importFolder() },
     { label: 'Refresh', icon: 'refresh', run: () => refresh() },
     { label: 'Uninstall game…', icon: 'trash', danger: true, run: () => uninstallGame(id) },

@@ -491,6 +491,28 @@ fn work_bytes(work: &Path) -> u64 {
         .unwrap_or(0)
 }
 
+/// Resolve a mirror. When the background attempt fails on a host that can ask for a check, open
+/// the visible window once so the person can pass it, then carry on with the link it produced.
+fn resolve_or_verify(st: &Downloads, job: &Job, source: &str, asked: &mut bool) -> Result<(String, Option<String>)> {
+    match hosters::resolve(source) {
+        Err(e) if !*asked && hosters::can_verify(source) => {
+            *asked = true;
+            st.edit(&job.id, |j| {
+                j.detail = "The download site wants a quick check. Tick it in the window Hilt opened; the download continues by itself.".into();
+                Ok(())
+            })?;
+            hosters::verify_host(source).map_err(|v| format!("{e} (check: {v})"))?;
+            let link = hosters::resolve(source);
+            let _ = st.edit(&job.id, |j| {
+                j.detail.clear();
+                Ok(())
+            });
+            link
+        }
+        other => other,
+    }
+}
+
 fn retryable(e: &str) -> bool {
     [
         "NETWORK",
@@ -530,6 +552,7 @@ pub(super) fn download(st: &Downloads, job: &Job, dir: &Path) -> Result<()> {
         let work = dir.join(format!(".part-{}.work", i + 1));
         fs::create_dir_all(&work).map_err(disk)?;
         let mut refreshed = false;
+        let mut asked = false;
         let mut single = false;
         let mut last = String::new();
         // Four tries for a part, but a try that moved the download forward doesn't count:
@@ -546,7 +569,7 @@ pub(super) fn download(st: &Downloads, job: &Job, dir: &Path) -> Result<()> {
             })?;
             let source = &f.urls[attempt % f.urls.len()];
             let result = (|| -> Result<()> {
-                let (url, referer) = hosters::resolve(source)?;
+                let (url, referer) = resolve_or_verify(st, job, source, &mut asked)?;
                 let r = Remote::inspect(&agent, url, referer.or_else(|| f.referer.clone()))?;
                 let mut identity = Url::parse(&r.url).map_err(err)?;
                 identity.set_fragment(None);

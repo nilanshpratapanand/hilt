@@ -550,6 +550,7 @@ function waiting(j: Job): string {
   if (j.stage !== 'downloading' || p.speed > 0) return '';
   if (p.total && p.done >= p.total) return 'Finishing…';
   const idle = quiet.get(j.id) ?? 0;
+  if (j.detail && !isTorrent(j)) return j.detail;
   if (isTorrent(j)) {
     if (p.metadata || !p.total) return idle > 45 ? 'No one is sharing this torrent right now. Hilt keeps looking for peers.' : 'Getting torrent details from peers…';
     if (!p.seeders && !p.connections) return idle > 45 ? 'No seeders online. Hilt keeps looking for peers.' : 'Looking for peers…';

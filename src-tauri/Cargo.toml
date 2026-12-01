@@ -32,6 +32,7 @@ thiserror = "2"
 log = "0.4"
 url = "2"
 tauri-plugin-single-instance = "2"
+zip = { version = "9.7.0", default-features = false }  # reads zip sizes for the unpack progress bar
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.55"
