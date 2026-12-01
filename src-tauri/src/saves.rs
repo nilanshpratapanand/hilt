@@ -20,13 +20,13 @@ pub struct Snapshot {
     when: String,
 }
 
-fn command(exe: &Path, config: &Path) -> Command {
+pub(crate) fn command(exe: &Path, config: &Path) -> Command {
     let mut cmd = Command::new(exe);
     cmd.arg("--config").arg(config).stdin(Stdio::null());
     hidden(&mut cmd);
     cmd
 }
-fn json(cmd: &mut Command) -> Result<Value> {
+pub(crate) fn json(cmd: &mut Command) -> Result<Value> {
     let out = cmd.output().map_err(err)?;
     let report: Value = serde_json::from_slice(&out.stdout).unwrap_or(Value::Null);
     if !out.status.success() {
