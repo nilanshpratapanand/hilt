@@ -1,0 +1,1 @@
+fn main(){let q=std::env::args().skip(1).collect::<Vec<_>>().join(" ");let k=hilt_kb::Kb::load(std::path::Path::new("tests/fixtures/um-index-a34eae7.json")).unwrap();let h=k.search(&q,1000);println!("{}",h.len());for x in h.iter().take(3){println!("{} {} | {}",x.score,x.note.game,x.note.path)}}
