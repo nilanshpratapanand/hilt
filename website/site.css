@@ -1,0 +1,21 @@
+:root{color-scheme:dark;--bg:#0e110d;--panel:#171b15;--line:#2d3428;--ink:#f2f4ea;--mute:#aeb7a4;--acid:#c4ff38}
+*{box-sizing:border-box}html{scroll-behavior:smooth}
+body{margin:0;background:radial-gradient(900px 500px at 80% -10%,#25331380,transparent),var(--bg);color:var(--ink);font:1.05rem/1.65 "Segoe UI",system-ui,sans-serif}
+header,main,footer{width:min(1080px,90%);margin:auto}header,footer,nav{display:flex;justify-content:space-between;align-items:center;gap:1.5rem;flex-wrap:wrap}
+header{padding:1.4rem 0}footer{border-top:1px solid var(--line);padding:2rem 0;color:var(--mute)}
+a{color:inherit;text-underline-offset:4px}nav a,.brand,.button{text-decoration:none}.brand{font-size:1.8rem;font-weight:900;letter-spacing:-.06em}
+h1,h2,h3{line-height:1.05;letter-spacing:-.04em}h1{font-size:clamp(3rem,9vw,6.5rem);margin:.4rem 0 1.2rem}h1 span,.tag{color:var(--acid)}h2{font-size:clamp(2rem,4vw,3rem)}
+p{color:var(--mute)}.lead{max-width:44ch;font-size:1.25rem}.tag{font:600 .85rem Consolas,monospace}
+section{padding:4.5rem 0}section+section{border-top:1px solid var(--line)}
+.button{display:inline-block;margin-top:1rem;padding:.85rem 1.5rem;border-radius:8px;background:var(--acid);color:#12160c;font-weight:700}
+.demo,.grid{display:grid;gap:1.25rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr))}
+fieldset,article{margin:0;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:1.5rem}
+legend{color:var(--mute);font-size:.85rem;padding:0 .4rem}
+label{display:flex;justify-content:space-between;align-items:center;padding:.8rem 0;border-bottom:1px solid var(--line);cursor:pointer}
+small{display:block;color:var(--mute)}input{appearance:none;width:46px;height:26px;border-radius:26px;background:#4a5244;position:relative;cursor:pointer;flex:none}
+input:after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:.18s}
+input:checked{background:var(--acid)}input:checked:after{left:23px;background:#12160c}
+li{margin-bottom:1rem;color:var(--mute)}li b{color:var(--ink)}li::marker{color:var(--acid)}
+details{border-top:1px solid var(--line);padding:1rem 0}summary{cursor:pointer;font-weight:600}
+:focus-visible{outline:3px solid var(--acid);outline-offset:3px}.skip{position:absolute;left:-999px}.skip:focus{left:1rem;top:1rem;background:var(--bg)}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}input:after{transition:none}}
