@@ -1,4 +1,19 @@
-﻿# Phase 0 execution ledger
+﻿# Engineering progress ledger
+
+## 3 December 2026 working-tree verification
+
+Desktop HEAD `92242ba` and nested core HEAD `bc95a32` both had local changes. The [implementation audit](../Hilt-implementation-audit.xlsx) covers all 12 master phases, eight earlier milestones, the feature matrix, source inventory and catalog declarations.
+
+| Check | Result |
+| --- | --- |
+| Frontend production build | TypeScript and Vite passed. |
+| Reporting service tests | All 12 passed locally. |
+| Rust workspace, locked and offline, with real_game skipped | Desktop library stopped the run with 81 passed, two failed and 17 ignored. Both failures reproduced individually. |
+| Core, run separately with the same flags | Default Windows temp path produced 134 passes, one failure and one ignored. Setting TEMP and TMP to the checkout's target/audit-fixtures directory produced 135 passes, one ignored and one real-game test filtered out. |
+
+The Hollow Knight installation fixture expects 11 catalog entries and finds 12. It exits before checking the installed DLL. Estimated download progress returns 101 as its estimated total at 150 bytes received against an initial estimate of 100. The save-observation fixture checks an absolute path for the word Temp, including its parent directory. The observed candidates satisfied the expected directory list on both runs.
+
+Open verification includes a real-game restoration run, native Library/full-screen/controller checks and installer lifecycle testing for this working tree. Prior packaging and performance measurements retain their original dates.
 
 ## 2026-11-27 Â· Working-tree baseline
 
@@ -76,3 +91,57 @@ Verification: cargo test -p hilt-core --locked --offline exit 0, 85 passed 1 ign
 Not verified: a real process kill (the tests simulate it with a panic), real-game install with the new journal (the real_game test was skipped), the startup toast in the running app, uninstall interrupted mid-way (it can be re-run; no journal yet), disk-full and permission-error fault injection, power loss (the journal write is atomic-rename but not fsync-proven), concurrent writers.
 
 Next eligible: uninstall journal, disk-space precondition, discovery fixtures, RAR/OIV inspection, SQLite registry.
+
+
+## 2026-12-05 Uninstall journal
+
+core src/deploy.rs: uninstall copies every file it may touch, writes _uninstall.json, and is undone on error or by recover() unless the saved state no longer lists the mod. New test crash_during_uninstall_is_undone_exactly. cargo test -p hilt-core --offline: 137 passed, 1 failed (saves::observes_what_changed_while_the_game_ran, previously recorded), 1 ignored. Not verified: real process kill, real game, desktop tests (--locked fails on the uncommitted Cargo.lock).
+
+Next eligible: disk-space precondition, discovery fixtures, RAR/OIV inspection, SQLite registry. Open: the startup toast wording should also cover an undone uninstall.
+
+
+## 2026-12-05 Lock, space check, test fixes
+
+core ada5d5a: one change per game (file lock), free-space check before install, save-observation test no longer trips on the system Temp path. Outer repo, uncommitted: shown_total returned less than bytes received (downloads.rs); Hollow Knight tests expect 12 cheats (cheats.rs).
+
+cargo test --workspace --offline -- --skip real_game: exit 0, desktop 85 passed 17 ignored, core 140 passed 1 ignored. tsc --noEmit exit 0.
+
+Not verified: disk really full, process kill, permission errors, real game. Lock does not cover delete of library files or REFramework settings.
+
+
+## 2026-12-05 Manifest v1
+
+core f2e4663: src/manifest.rs, strict COPY-only manifest resolved by ID. cargo test -p hilt-core --offline: 142 passed, 1 ignored. Not wired into the app. Pre/postconditions, optional choices, provenance and version migration not defined yet.
+
+
+## 2026-12-05 Fingerprint and mock game
+
+core adbc46f: src/fingerprint.rs (build = exe SHA-256, PE arch, engine, candidate exes) and tests/mock_game.rs (archive, manifest, install, uninstall, refused after update). 145 + 1 passed. Neither module is wired into the app. process::stop test was flaky once (process list lagged the exit); test now polls.
+
+## 2026-12-05 Archive inventory
+
+core src/inventory.rs: signature detection and listing for ZIP and 7z; RAR and unknown refused. 148 + 1 passed. Not wired into the app. OIV not handled.
+
+## 2026-12-05 Pre-import program warning
+
+Uncommitted in outer repo: inspect_archives command, api.inspectArchives, modal in installFlow. Web build and workspace tests exit 0. Dialog not seen in the running app.
+
+## 2026-12-05 Adapter rules
+
+core src/adapter.rs: Onimusha write allowlist. Core tests pass. Not called by the app install path.
+
+## 2026-12-05 Kill and locked-file tests
+
+core 32eec78: undo skips files never replaced; real abort and held-open file tests. 152 + 1 passed. real_game test has been skipping (needs HILT_E2E_GAME and HILT_E2E_ARCHIVE; Onimusha not found on this PC today). Release exe built to target\release, not launched.
+
+## 2026-12-05 Hollow Knight copy test
+
+core tests/real_copy.rs passed on a copy of the Hollow Knight folder (1761 files, 20 over 64 MB left out): replace BepInEx/LogOutput.log and add a plugin file, remove, every file and folder hash identical. Game not launched.
+
+## 2026-12-05 BepInEx placement
+
+A bare plugin DLL went to the game root. core for_bepinex plus app plan_mod (app.rs, uncommitted) place it in BepInEx/plugins/<mod>. Hollow Knight adapter added. Workspace tests exit 0. Modding API (non-BepInEx) mods not handled. Game not launched.
+
+## 2026-12-05 Structure for later phases
+
+core 84403bc: depgraph, profiles, store, provider, planner, recipe, agent. cargo test -p hilt-core --offline: 161 passed, 1 ignored, plus integration tests. None is called by the app. Missing: SQLite registry, any network or AI provider, MCP server, recipe cache, adapters beyond Onimusha and Hollow Knight, cancellation. Owner asked to leave on-screen testing and debugging until the whole build is done.

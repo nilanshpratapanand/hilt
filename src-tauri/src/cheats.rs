@@ -39,6 +39,12 @@ pub fn catalog() -> &'static Catalog {
     })
 }
 
+/// Every game Hilt has its own cheat list for, for the all-games pages.
+#[tauri::command]
+pub fn catalog_games() -> Vec<&'static Game> {
+    catalog().games.values().collect()
+}
+
 /// The cheat list for a game: its own catalog entry if Hilt has one, otherwise the pack for
 /// the engine found in its folder (any RE Engine game gets the RE Engine pack).
 pub fn entry(dir: &Path, known_id: Option<&str>) -> Option<(&'static Game, &'static Engine)> {
@@ -558,7 +564,7 @@ mod tests {
         fs::write(d.path().join("hollow_knight.exe"), b"").unwrap();
         let (g, e) = entry(d.path(), None).expect("found by exe");
         assert_eq!((g.id.as_str(), e.id.as_str(), e.ext()), ("hollow-knight", "unity-bepinex", ".dll"));
-        assert_eq!(g.cheats.len(), 11);
+        assert_eq!(g.cheats.len(), 12);
         install(d.path(), None).unwrap();
         let dll = d.path().join("BepInEx/plugins/HiltHollowKnight.dll");
         let bytes = fs::read(&dll).unwrap();

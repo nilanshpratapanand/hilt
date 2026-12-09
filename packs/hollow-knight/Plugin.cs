@@ -13,7 +13,7 @@ using UnityEngine;
 
 namespace Hilt
 {
-    [BepInPlugin("hilt.cheats.hollowknight", "Hilt cheats", "1.0.2")]
+    [BepInPlugin("hilt.cheats.hollowknight", "Hilt cheats", "1.0.3")]
     public class HollowKnightCheats : BaseUnityPlugin
     {
         internal static HollowKnightCheats I;
@@ -27,11 +27,12 @@ namespace Hilt
             ("add_geo",      KeyCode.F4,  'b', 0, 0, 1e9f, 1),
             ("inf_dashes",   KeyCode.F5,  't', 0, 0, 1, 1),
             ("inf_jumps",    KeyCode.F6,  't', 0, 0, 1, 1),
-            ("charm_slots",  KeyCode.F7,  'n', 0, 0, 11, 1),
+            ("charm_slots",  KeyCode.F7,  'n', 0, 0, 40, 1),
             ("one_hit_kill", KeyCode.F8,  't', 0, 0, 1, 1),
             ("damage_mult",  KeyCode.F9,  'n', 1, 1, 10, 1),
             ("run_speed",    KeyCode.F10, 'n', 1, 1, 3, 0.25f),
             ("game_speed",   KeyCode.F11, 'n', 1, 0.25f, 3, 0.25f),
+            ("free_notches", KeyCode.F12, 't', 0, 0, 1, 1),
         };
 
         readonly Dictionary<string, float> cfg = new Dictionary<string, float>();
@@ -64,6 +65,8 @@ namespace Hilt
             Patch(h, typeof(HeroController), "CanDash", nameof(Patches.CanDashPre), "dash_check", nameof(Patches.CanDashPost));
             Patch(h, typeof(HeroController), "CanDoubleJump", nameof(Patches.CanJumpPre), "double_jump_check", nameof(Patches.CanJumpPost));
             // Fields used by name: report any a game update renamed, instead of failing silently.
+            foreach (var f in new[] { "charmSlots", "charmSlotsFilled", "overcharmed" })
+                hooks["field PlayerData." + f] = AccessTools.Field(typeof(PlayerData), f) != null ? "ok" : "missing (game updated?)";
             foreach (var f in new[] { "airDashed", "dashCooldownTimer", "shadowDashTimer", "doubleJumped", "RUN_SPEED" })
                 hooks["field " + f] = AccessTools.Field(typeof(HeroController), f) != null ? "ok" : "missing (game updated?)";
             ReadCfg(true);
@@ -140,11 +143,18 @@ namespace Hilt
             }
             if (On("inf_jumps")) Traverse.Create(hc).Field("doubleJumped").SetValue(false);
 
+            // Charm notches: the stepper sets the count (0 keeps yours). "Unlimited" keeps at least
+            // one notch free after whatever is equipped, so you are never overcharmed. Your own
+            // count is put back when both are off.
             var slots = (int)Val("charm_slots");
-            if (slots >= 1)
+            var free = On("free_notches");
+            if (slots >= 1 || free)
             {
                 if (origSlots == null) origSlots = pd.charmSlots;
-                if (pd.charmSlots != slots) pd.charmSlots = slots;
+                var want = slots >= 1 ? slots : pd.charmSlots;
+                if (free) want = Math.Max(want, pd.charmSlotsFilled + 1);
+                if (pd.charmSlots != want) pd.charmSlots = want;
+                if (free && pd.overcharmed) pd.overcharmed = false;
             }
             else if (origSlots != null) { pd.charmSlots = origSlots.Value; origSlots = null; }
 

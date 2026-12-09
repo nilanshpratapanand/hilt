@@ -1,5 +1,7 @@
 # Hilt cheat system — research and design
 
+For the 3 December 2026 working-tree assessment, see the [implementation audit workbook](Hilt-implementation-audit.xlsx). It maps the master phases and roadmap milestones to source evidence, open work and test results.
+
 Written 21 Nov 2026. Builds on the cheat library plan (catalog format, engine packs, safety rules)
 and ROADMAP.md (M5–M7). Nothing here copies Wand's trainers or code. Wand's public cheat lists and
 the way its app is put together are used as reference only.

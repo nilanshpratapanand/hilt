@@ -1,0 +1,8 @@
+id = "my-game"                 # same as the folder name, lowercase, dashes
+name = "My Game"
+engine = "unity-bepinex"      # one of the folders in catalog/engines
+exe = ["MyGame.exe"]
+steam_app_id = 0              # optional
+anti_cheat = "none"           # games with anti-cheat are not accepted
+script = "Plugin.cs"          # the file that runs the cheats, kept in this folder
+install_as = "Plugin.cs"

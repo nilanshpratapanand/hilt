@@ -1,0 +1,5 @@
+.account-page { max-width: 640px; display: grid; gap: 16px; }
+.account-card { padding: 20px; display: grid; gap: 10px; }
+.account-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.account-code { font-size: 34px; letter-spacing: 0.3em; font-weight: 700; }
+.account-note { opacity: 0.7; }

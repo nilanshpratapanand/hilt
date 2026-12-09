@@ -11,6 +11,7 @@ pub(crate) struct Step {
     pub label: Option<String>,
     pub selector: Option<String>,
     pub near: Option<String>,
+    pub prefer_near: Option<String>,
     #[serde(default)]
     pub without_dialog: bool,
 }
@@ -39,7 +40,7 @@ enum Catalog {
         url: String,
         links: String,
         #[serde(rename = "pageParameter")]
-        page_parameter: String,
+        page_parameter: Option<String>,
     },
 }
 #[derive(Deserialize)]
@@ -83,7 +84,7 @@ fn read(agent: &ureq::Agent, url: &str, accept: &str) -> Result<String> {
         .read_to_string()
         .map_err(err)
 }
-fn page(html: &str, base: &Url, links: &str, param: &str) -> Result<(Vec<Entry>, usize)> {
+fn page(html: &str, base: &Url, links: &str, param: Option<&str>) -> Result<(Vec<Entry>, usize)> {
     let doc = Document::from(html);
     let items = doc
         .try_select(links)
@@ -115,11 +116,14 @@ fn page(html: &str, base: &Url, links: &str, param: &str) -> Result<(Vec<Entry>,
         .select("a[href]")
         .iter()
         .filter_map(|a| base.join(&a.attr("href")?).ok())
-        .filter(|u| u.origin() == base.origin() && u.path() == base.path())
-        .filter_map(|u| {
-            u.query_pairs()
-                .find(|(k, _)| k == param)
-                .and_then(|(_, v)| v.parse::<usize>().ok())
+        .filter(|u| u.origin() == base.origin())
+        .filter_map(|u| match param {
+            Some(key) if u.path() == base.path() => u.query_pairs()
+                .find(|(k, _)| k == key)
+                .and_then(|(_, value)| value.parse::<usize>().ok()),
+            None => u.path().strip_prefix(base.path())?
+                .strip_prefix("page/")?.trim_end_matches('/').parse().ok(),
+            _ => None,
         })
         .max()
         .unwrap_or(1);
@@ -151,7 +155,7 @@ fn collect(catalog: Catalog) -> Result<Vec<Entry>> {
                 &read(&client, &url, "text/html")?,
                 &base,
                 &links,
-                &page_parameter,
+                page_parameter.as_deref(),
             )?;
             let mut seen: HashSet<String> = entries.iter().map(|e| e.uris[0].clone()).collect();
             let mut next = 2;
@@ -164,11 +168,15 @@ fn collect(catalog: Catalog) -> Result<Vec<Entry>> {
                     let tasks: Vec<_> = (next..=end)
                         .map(|n| {
                             let mut u = base.clone();
-                            u.query_pairs_mut()
-                                .append_pair(&page_parameter, &n.to_string());
-                            let (agent, links, param) = (&client, &links, &page_parameter);
+                            if let Some(key) = &page_parameter {
+                                u.query_pairs_mut().append_pair(key, &n.to_string());
+                            } else {
+                                u.set_path(&format!("{}page/{n}/", base.path()));
+                            }
+                            let (agent, links, param) = (&client, &links, page_parameter.as_deref());
+                            let catalog_base = &base;
                             scope.spawn(move || {
-                                page(&read(agent, u.as_str(), "text/html")?, &u, links, param)
+                                page(&read(agent, u.as_str(), "text/html")?, catalog_base, links, param)
                             })
                         })
                         .collect();
@@ -241,9 +249,21 @@ pub(crate) fn workflow(sources: &Sources, urls: &[String]) -> Option<(String, Wo
 mod tests {
     use super::*;
     #[test]
+    fn windows_catalog_uses_path_pages_and_ignores_sidebar_links() {
+        let base = Url::parse("https://www.myabandonware.com/browse/platform/windows/popular/?nsld=1").unwrap();
+        let html = r#"<main class="search-games"><a class="c-game-card__title" href="/game/example"> Example </a></main>
+            <a href="/game/ad">Elsewhere</a><a href="/browse/platform/windows/popular/page/12/">Last</a>
+            <a href="/browse/platform/dos/popular/page/99/">Other catalog</a>"#;
+        let (games, pages) = page(html, &base, ".search-games a.c-game-card__title", None).unwrap();
+        assert_eq!(pages, 12);
+        assert_eq!(games.len(), 1);
+        assert_eq!(games[0].title, "Example");
+    }
+
+    #[test]
     fn scoped_page_index() {
         let base = Url::parse("https://source.example/all/").unwrap();
-        let (rows,pages)=page(r#"<ul id="games"><li><a href="/game/a">A &amp; B</a></li><li><a href="/game/b">C</a></li></ul><a href="?pg=17">Last</a><a href="https://other.test/all/?pg=100">Ad</a>"#,&base,"#games a","pg").unwrap();
+        let (rows,pages)=page(r#"<ul id="games"><li><a href="/game/a">A &amp; B</a></li><li><a href="/game/b">C</a></li></ul><a href="?pg=17">Last</a><a href="https://other.test/all/?pg=100">Ad</a>"#,&base,"#games a",Some("pg")).unwrap();
         assert_eq!(pages, 17);
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0].title, "A & B");

@@ -1,0 +1,9 @@
+Hilt
+Copyright 2026 Nilansh Pratap Anand
+https://github.com/nilanshpratapanand/hilt
+
+This product includes software developed by Nilansh Pratap Anand.
+
+Bundled third-party component: third_party/x360ce, a patched copy of x360ce
+(https://github.com/x360ce/x360ce), licensed under LGPL-3.0.
+See third_party/x360ce/HILT-PATCHES.md.

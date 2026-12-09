@@ -1,0 +1,15 @@
+.all-games > .pill { margin: 18px auto; display: block; }
+.all-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; margin-top: 14px; }
+.all-card { display: flex; flex-direction: column; gap: 4px; text-align: left; padding: 14px 16px; border-radius: 14px; border: 1px solid rgba(255,255,255,.06); background: #18191c; color: #f4f5f6; cursor: pointer; font: inherit; }
+.all-card:hover, .all-card:focus-visible { background: #202226; }
+.all-card .t { font-weight: 700; }
+.all-card .s { color: #8a8f98; font-size: 12px; }
+.all-card .s.has { color: #c8f031; }
+.all-hero { display: flex; gap: 22px; align-items: center; margin-bottom: 22px; }
+.all-cover { width: 105px; height: 140px; flex: none; display: grid; place-items: center; border-radius: 14px; background: #202226; font-size: 44px; font-weight: 800; color: #c8f031; }
+.all-section { background: #18191c; border-radius: 14px; padding: 8px 18px; margin: 12px 0; }
+.all-cheat { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 12px 0; border-top: 1px solid rgba(255,255,255,.06); }
+.all-cheat b, .all-cheat .sub { display: block; }
+.all-chip { flex: none; font-size: 12px; padding: 4px 10px; border-radius: 999px; background: rgba(245,197,66,.14); color: #f5c542; }
+.all-chip.verified { background: rgba(110,220,120,.14); color: #6edc78; }
+.all-entry code { display: block; margin-top: 6px; color: #8a8f98; }

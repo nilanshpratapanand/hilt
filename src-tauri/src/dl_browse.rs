@@ -5,20 +5,8 @@ use serde::Serialize;
 use std::{collections::HashMap, sync::LazyLock};
 use tauri::{Manager, Url};
 
-pub fn publisher_id(input: &str) -> Option<usize> {
-    let url = Url::parse(input).ok()?;
-    if url.path().ends_with(".json") { return None; }
-    match url.host_str()?.trim_start_matches("www.") {
-        "steamrip.com" => Some(2), "fitgirl-repacks.site" => Some(5), "online-fix.me" => Some(7),
-        "dodi-repacks.site" => Some(3), "freegogpcgames.com" => Some(14), "byxatab.com" => Some(9),
-        "rexagames.com" => Some(87), "romsportugues.com" => Some(126), "kaoskrew.org" => Some(6),
-        "tiny-repacks.win" => Some(8), "ankergames.net" => Some(103),
-        _ => None,
-    }
-}
-
-// Editorial ordering and public artwork IDs. Availability always comes from local feeds.
-const FEATURED: &[(&str, u32)] = &[
+// Known artwork IDs for matching titles in imported feeds.
+const ARTWORK_IDS: &[(&str, u32)] = &[
     ("Cyberpunk 2077",1091500), ("Red Dead Redemption 2",1174180), ("Elden Ring",1245620),
     ("Ghost of Tsushima",2215430), ("Grand Theft Auto V",271590), ("Hollow Knight",367520),
     ("Sekiro: Shadows Die Twice",814380), ("The Witcher 3: Wild Hunt",292030),
@@ -64,7 +52,7 @@ fn group_name(raw: &str) -> String {
     let base = art_name(shown);
     let base = if words(&base).is_empty() { shown.to_string() } else { base };
     let base = EDITION.replace(&base, "").into_owned();
-    FEATURED.iter().find(|(n, _)| n.eq_ignore_ascii_case(&base)).map_or(base, |(n, _)| n.to_string())
+    ARTWORK_IDS.iter().find(|(n, _)| n.eq_ignore_ascii_case(&base)).map_or(base, |(n, _)| n.to_string())
 }
 
 pub fn index(entries: &[Entry]) -> GameIndex {
@@ -133,17 +121,15 @@ fn browse(sources: &[Loaded], query: &str, recent: bool, provider: Option<&str>,
             if date > *latest { *latest = date; }
         }
     }
-    let featured: HashMap<_, _> = FEATURED.iter().enumerate().map(|(i,(n,id))| (words(n).join(" "), (i,*id))).collect();
     let mut ordered: Vec<_> = candidates.into_iter().collect();
     ordered.sort_unstable_by_key(|&(key, date)| (
         !wanted.is_empty() && key != wanted, !key.starts_with(&wanted),
-        if recent || !q.is_empty() { 0 } else { featured.get(key).map_or(usize::MAX, |f| f.0) },
-        if q.is_empty() { 0 } else { key.len() }, std::cmp::Reverse(date), key
+        if q.is_empty() { 0 } else { key.len() }, std::cmp::Reverse((recent || !q.is_empty()).then_some(date)), key
     ));
     let total = ordered.len();
     let offset = offset.min(total.saturating_sub(1)) / PAGE_SIZE * PAGE_SIZE;
     let games = ordered.into_iter().skip(offset).take(PAGE_SIZE).map(|(key,_)| {
-        let mut result = Game { title: String::new(), providers: vec![], app_id: featured.get(key).map(|f| f.1), mirrors: vec![] };
+        let mut result = Game { title: String::new(), providers: vec![], app_id: None, mirrors: vec![] };
         for source in &sources {
             let Some(game) = source.games.get(key) else { continue };
             if result.title.is_empty() { result.title.clone_from(&game.title); }
@@ -167,6 +153,7 @@ fn browse(sources: &[Loaded], query: &str, recent: bool, provider: Option<&str>,
             result.providers.retain(|x| *x != p);
             result.providers.insert(0, p);
         }
+        result.app_id = ARTWORK_IDS.iter().find(|(title, _)| title.eq_ignore_ascii_case(&result.title)).map(|(_, id)| *id);
         result
     }).collect();
     Shelf { total, offset, games }
@@ -236,10 +223,22 @@ mod tests {
         assert_eq!(browse(&sources, "missing", false, Some("first"), 0).total, 0);
     }
     #[test]
+    fn browse_orders_by_title_or_source_date() {
+        let entries: Vec<Entry> = serde_json::from_str(r#"[
+            {"title":"Cyberpunk 2077","uploadDate":"2025-01-01"},
+            {"title":"Alpha"},
+            {"title":"Zulu","uploadDate":"2026-01-01"}
+        ]"#).unwrap();
+        let source = Loaded { games: index(&entries), entries, meta: Source {
+            url: "local".into(), name: "local".into(), count: 3, fetched: 0,
+        }};
+        let titles = |recent| browse(std::slice::from_ref(&source), "", recent, None, 0)
+            .games.into_iter().map(|g| g.title).collect::<Vec<_>>();
+        assert_eq!(titles(false), ["Alpha", "Cyberpunk 2077", "Zulu"]);
+        assert_eq!(titles(true), ["Zulu", "Cyberpunk 2077", "Alpha"]);
+    }
+    #[test]
     fn publisher_urls_and_release_names() {
-        assert_eq!(publisher_id("https://steamrip.com/top-games/"), Some(2));
-        assert_eq!(publisher_id("https://fitgirl-repacks.site/page/2/"), Some(5));
-        assert_eq!(publisher_id("https://unrelated.com/"), None);
         assert_eq!(display_name("Cyberpunk 2077 Free Download (v2.3)"), "Cyberpunk 2077");
         assert_eq!(display_name("Hollow Knight: Silksong – v1.2.1"), "Hollow Knight: Silksong");
         assert_eq!(display_name("Portal 2"), "Portal 2");

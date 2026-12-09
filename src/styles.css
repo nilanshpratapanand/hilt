@@ -462,3 +462,12 @@ input { font: inherit; color: inherit; }
 .desktop-stage:is([data-edge="left"], [data-edge="right"]) img { height: 100%; width: auto; }
 .desktop-stage:is([data-edge="left"], [data-edge="right"]) .overlay-preview-bar { flex-direction: column; width: max-content; max-width: 140px; height: 100%; }
 .desktop-stage:is([data-edge="left"], [data-edge="right"]) .op-group { flex-direction: column; gap: 2px; }
+
+.library .lib-head { flex-wrap: wrap; }
+.library .lib-head > div:first-child { flex: 1 1 260px; }
+.library .game-grid { grid-template-columns: repeat(auto-fill, minmax(min(185px, 100%), 1fr)); }
+.library .game-card { height: auto; aspect-ratio: 3 / 4; }
+.library .game-card-art { opacity: 1; background-position: center; }
+.library .game-card-art::after { background: linear-gradient(transparent 45%, rgba(10,11,13,.96)); }
+.library .game-card-text .t { font-size: 19px; }
+.library .game-card:focus-visible { outline: 3px solid var(--accent, #c8f031); outline-offset: 2px; }

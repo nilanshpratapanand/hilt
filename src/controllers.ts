@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { icon } from './icons';
 import './controllers.css';
+import { mountMapper } from './mapper';
 
 export type Pad = { id: number; name: string; xbox: boolean };
 export type ControllerState = {
@@ -19,6 +20,7 @@ const esc = (s: unknown) =>
 const seen = new Map<string, number>();
 let lost: string[] = [];
 let timer = 0;
+let disposeMapper: (() => void) | null = null;
 
 export function controllerStatus(): Promise<ControllerState> {
   return invoke<ControllerState>('controllers_status');
@@ -29,17 +31,28 @@ export function rescanControllers(): Promise<void> {
 }
 
 /** Updates the set of lost pads from a fresh read and returns the names that are missing now. */
+// The virtual Xbox pad Hilt makes is not a real controller, and Windows' joystick list drops it for a moment now and then.
+const isVirtual = (name: string) => name.includes('virtual, sent by Hilt');
+// A pad only counts as lost after it has been missing for this many reads in a row, so one missed read never raises the warning.
+const MISSING_READS = 4;
+const missing = new Map<string, number>();
+
 export function trackPads(state: ControllerState): string[] {
   const now = new Map<string, number>();
-  for (const p of state.pads) now.set(p.name, (now.get(p.name) ?? 0) + 1);
+  for (const p of state.pads) if (!isVirtual(p.name)) now.set(p.name, (now.get(p.name) ?? 0) + 1);
   for (const [name, count] of now) seen.set(name, Math.max(seen.get(name) ?? 0, count));
-  lost = [...seen.entries()].filter(([name, count]) => (now.get(name) ?? 0) < count).map(([name]) => name);
+  for (const [name, count] of seen) {
+    if ((now.get(name) ?? 0) < count) missing.set(name, (missing.get(name) ?? 0) + 1);
+    else missing.delete(name);
+  }
+  lost = [...seen.keys()].filter((name) => (missing.get(name) ?? 0) >= MISSING_READS);
   return lost;
 }
 
 function dismissLost(state: ControllerState) {
   seen.clear();
-  for (const p of state.pads) seen.set(p.name, (seen.get(p.name) ?? 0) + 1);
+  missing.clear();
+  for (const p of state.pads) if (!isVirtual(p.name)) seen.set(p.name, (seen.get(p.name) ?? 0) + 1);
   lost = [];
 }
 
@@ -60,18 +73,12 @@ function view(state: ControllerState): string {
     : '<li class="ctl-empty">No controller detected. Plug one in, or press Rescan.</li>';
   const banner = lost.length
     ? `<div class="ctl-banner" role="alert" data-ctl-banner>
-        ${icon('warn', 20)}<div><strong>Controller lost</strong><span>${lost.map(esc).join(', ')} stopped responding. Replug it, then rescan.</span></div>
+        ${icon('warn', 20)}<div><strong>Controller lost</strong><span>${lost.map(esc).join(', ')} stopped responding. Replug it; the mapper loads your saved mapping again by itself.</span></div>
         <button class="pill primary" type="button" data-ctl="rescan">Rescan</button>
         <button class="pill ghost" type="button" data-ctl="dismiss">Dismiss</button>
       </div>`
     : '';
-  const engine = !state.engine_installed
-    ? '<span class="ctl-pillstate warn">Not installed</span>'
-    : state.engine_running
-      ? '<span class="ctl-pillstate ok">Running</span>'
-      : '<span class="ctl-pillstate">Installed</span>';
   return `
-    <h1>Controllers</h1>
     ${banner}
     <div class="ctl-grid">
       <section class="card ctl-card">
@@ -81,25 +88,20 @@ function view(state: ControllerState): string {
           <button class="pill dark" type="button" data-ctl="rescan">Rescan controllers</button>
         </div>
       </section>
-      <section class="card ctl-card">
-        <header><h2>Controller engine</h2>${engine}</header>
-        <p class="ctl-note">Maps any controller to an Xbox pad for games that only understand Xbox pads. Hilt ships a patched build of x360ce that reopens a pad after it is unplugged and plugged back in mid-game.</p>
-        <dl class="ctl-facts">
-          <div><dt>Virtual gamepad bus</dt><dd class="${state.bus_installed ? 'ok' : 'warn'}">${state.bus_installed ? 'Installed' : 'Not found'}</dd></div>
-          <div><dt>Engine folder</dt><dd class="ctl-path">${esc(state.engine_dir)}</dd></div>
-        </dl>
-        <div class="ctl-actions">
-          <button class="pill primary" type="button" data-ctl="open" ${state.engine_installed ? '' : 'disabled'}>Open x360ce</button>
-        </div>
-      </section>
     </div>`;
 }
 
 export async function mountControllers(notify: (msg: string, kind?: 'ok' | 'warn' | 'error') => void) {
   const main = document.querySelector<HTMLElement>('#main')!;
   stopControllers();
-  main.innerHTML = '<section class="ctl-page" data-controllers-page><h1>Controllers</h1><div class="card">Looking for controllers…</div></section>';
+  main.innerHTML =
+    '<section class="ctl-page" data-controllers-page><h1>Controllers</h1><div data-ctl-status><div class="card">Looking for controllers…</div></div><section class="card map-wrap" data-mapper-host></section></section>';
   const page = main.querySelector<HTMLElement>('[data-controllers-page]')!;
+  const statusBox = page.querySelector<HTMLElement>('[data-ctl-status]')!;
+  void mountMapper(page.querySelector<HTMLElement>('[data-mapper-host]')!, notify).then((d) => {
+    if (page.isConnected) disposeMapper = d;
+    else d();
+  });
   let last: ControllerState | null = null;
   let busy = false;
 
@@ -109,9 +111,9 @@ export async function mountControllers(notify: (msg: string, kind?: 'ok' | 'warn
     try {
       last = await controllerStatus();
       trackPads(last);
-      page.innerHTML = view(last);
+      statusBox.innerHTML = view(last);
     } catch (e) {
-      page.innerHTML = `<h1>Controllers</h1><div class="card">Could not read controllers: ${esc(e)}</div>`;
+      statusBox.innerHTML = `<div class="card">Could not read controllers: ${esc(e)}</div>`;
     } finally {
       busy = false;
     }
@@ -149,4 +151,6 @@ export async function mountControllers(notify: (msg: string, kind?: 'ok' | 'warn
 export function stopControllers() {
   if (timer) window.clearInterval(timer);
   timer = 0;
+  disposeMapper?.();
+  disposeMapper = null;
 }

@@ -1,5 +1,7 @@
 # Hilt roadmap — architecture, flows, budgets, milestones
 
+For the 3 December 2026 working-tree assessment, see the [implementation audit workbook](Hilt-implementation-audit.xlsx). It maps the master phases and roadmap milestones to source evidence, open work and test results.
+
 Written 19 Nov 2026 from the evidence in [INVESTIGATION.md](INVESTIGATION.md). Feature IDs (A5, B6,
 C2 …) refer to [FEATURES.md](FEATURES.md). Numbers marked *target* are goals, not results.
 

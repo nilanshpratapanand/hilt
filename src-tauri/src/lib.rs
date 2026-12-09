@@ -1,3 +1,4 @@
+mod account;
 mod app;
 mod mod_feed;
 mod assist_library;
@@ -6,6 +7,8 @@ mod cheat_reports;
 mod catch;
 mod controllers;
 mod padinput;
+mod hidhide;
+mod mapper;
 mod cheats;
 mod dl_sources;
 mod hosters;
@@ -27,6 +30,7 @@ mod sources;
 mod cloud_saves;
 mod fixes_cmd;
 mod saves;
+mod smooth;
 mod uninstall;
 mod unlock;
 
@@ -36,7 +40,22 @@ pub use overlay::standalone as run_overlay;
 pub fn import_source_file(path: &std::path::Path) -> Result<String,String> {
     dl_sources::import_local_cli(path)
 }
+/// An administrator restart waits for the old Hilt to exit, so it doesn't hit the single-instance lock.
+fn wait_for_previous() {
+    let mut args = std::env::args().skip_while(|a| a != "--after-pid").skip(1);
+    let Some(pid) = args.next().and_then(|a| a.parse::<u32>().ok()) else { return };
+    let mut cmd = std::process::Command::new("powershell");
+    cmd.args(["-NoProfile", "-Command", &format!("Wait-Process -Id {pid} -Timeout 20 -ErrorAction SilentlyContinue")]);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000);
+    }
+    let _ = cmd.status();
+}
+
 pub fn run() {
+    wait_for_previous();
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, args, _| {
             if args.iter().any(|a| a == "--big-picture") {
@@ -49,6 +68,13 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_dialog::init())
+        // Helper windows (some hidden) would otherwise keep Hilt running after the main window
+        // is closed, and the single-instance lock would then swallow every new launch.
+        .on_window_event(|window, event| {
+            if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
+                window.app_handle().exit(0);
+            }
+        })
         .setup(|app| {
             overlay::resume(app.handle().clone());
             host_browser::init(app.handle());
@@ -61,6 +87,8 @@ pub fn run() {
             downloads::spawn(app.handle().clone());
             memrun::spawn(app.handle().clone());
             padinput::spawn(app.handle().clone());
+            mapper::spawn(app.handle().clone());
+            hidhide::sync();
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -68,11 +96,32 @@ pub fn run() {
             controllers::controllers_rescan,
             controllers::controllers_open_engine,
             controllers::launch_flags,
+            mapper::mapper_get,
+            mapper::mapper_live,
+            mapper::mapper_save,
+            mapper::mapper_reset,
+            mapper::mapper_set_enabled,
+            mapper::mapper_learn_start,
+            mapper::mapper_learn_cancel,
+            mapper::mapper_learn_poll,
+            hidhide::hidhide_status,
+            hidhide::hidhide_set,
+            hidhide::hidhide_install,
             overlay::overlay_action,
             overlay::overlay_status,
             overlay::desktop_preview,
             overlay::overlay_save,
+            smooth::smooth_cap,
+            account::account_status,
+            account::account_start,
+            account::account_poll,
+            account::account_refresh,
+            account::account_buy,
+            account::account_signout,
+            account::account_set_auto_backup,
+            cloud_saves::cloud_saves_auto_backup,
             app::overview,
+            cheats::catalog_games,
             app::recover_installs,
             saves::game_saves,
             cloud_saves::cloud_saves_folder,
@@ -104,9 +153,7 @@ pub fn run() {
             dl_sources::verify_download_host,
             catch::open_catcher,
             catch::open_guided_download,
-            catch::read_page_files,
             dl_sources::open_source_directory,
-            dl_sources::source_directory_entries,
             downloads::idm_available,
             uninstall::uninstall_info,
             uninstall::uninstall_game,
@@ -115,6 +162,7 @@ pub fn run() {
             downloads::control_download,
             downloads::link_download,
             downloads::relocate_download,
+            downloads::relocate_unfinished,
             downloads::check_download_update,
             install_status::download_space,
             assist_library::read_assist_library,
@@ -142,6 +190,7 @@ pub fn run() {
             app::framework_install,
             app::framework_remove,
             app::game_art,
+            app::inspect_archives,
             app::import_mods,
             app::set_mod_option,
             app::check_install,
@@ -167,6 +216,7 @@ pub fn run() {
             // Put memory-engine games back (cheats off, patches undone) before Hilt exits.
             if let tauri::RunEvent::Exit = event {
                 memrun::shutdown();
+                hidhide::release();
             }
         });
 }

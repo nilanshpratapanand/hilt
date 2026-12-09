@@ -10,23 +10,24 @@ import { open } from '@tauri-apps/plugin-dialog';
 import { api, type Art, type CheatRow, type CheatState, type Detected, type DetectSource, type Engine, type FoundArchive, type GameView, type Group, type ModView, type Overview, type ReshadeView } from './api';
 import { icon, mark, type IconName } from './icons';
 import { mountControllers } from './controllers';
-import { initBigPicture, openBigPicture } from './bigpicture';
+import { allQuery, mountAllGames, mountGameEntry } from './all-games';
 import { initPadNav } from './padnav';
 import { initMarket, installReshade, marketClick, marketHtml } from './looks-market';
 import './cheat-reports.css';
 import './motion.css';
 import './cloud-fixes.css';
+import { initAccount, mountAccount } from './account';
 import { cloudSaves } from './cloud-saves';
 import { gameFixes } from './fixes-ui';
 import { initSfx, play, setMuted, sfxMuted, setVolume, sfxVolume, soundNames, type Sfx } from './sfx';
 
 // ---------------- state ----------------
 
-type Page = { kind: 'overlay' } | { kind: 'controllers' } | { kind: 'library' } | { kind: 'assist' } | { kind: 'downloads' } | { kind: 'game'; id: string };
+type Page = { kind: 'account' } | { kind: 'overlay' } | { kind: 'controllers' } | { kind: 'library' } | { kind: 'assist' } | { kind: 'downloads' } | { kind: 'all' } | { kind: 'entry'; n: number } | { kind: 'game'; id: string };
 
 const S = {
   overview: { games: [], selected: null } as Overview,
-  page: { kind: 'downloads' } as Page,
+  page: { kind: 'library' } as Page,
   history: [] as Page[],
   future: [] as Page[],
   view: null as GameView | null,
@@ -146,6 +147,7 @@ function modal(title: string, body: string, actions: ModalAction[]): Promise<{ v
 // ---------------- navigation ----------------
 
 function samePage(a: Page, b: Page) {
+  if (a.kind === 'entry' && b.kind === 'entry') return a.n === b.n;
   return a.kind === b.kind && (a.kind !== 'game' || (b.kind === 'game' && a.id === b.id));
 }
 
@@ -691,8 +693,8 @@ function renderSidebar() {
       <button class="side-link ${S.page.kind === 'downloads' ? 'active' : ''}" data-action="downloads">${icon('download', 21)}<span>Downloads</span></button>
       <button class="side-link ${S.page.kind === 'overlay' ? 'active' : ''}" data-action="overlay">${icon('layers', 21)}<span>Overlay settings</span></button>
       <button class="side-link ${S.page.kind === 'controllers' ? 'active' : ''}" data-action="controllers">${icon('gamepad', 21)}<span>Controllers</span></button>
-      <button class="side-link" data-action="bigpicture" title="Full-screen, controller-first mode (F11)">${icon('play', 21)}<span>Big Picture</span></button>
       <button class="side-link ${S.page.kind === 'assist' ? 'active' : ''}" data-action="assist-library">${icon('zap', 21)}<span>Cheat library</span></button>
+      <button class="side-link ${S.page.kind === 'account' ? 'active' : ''}" data-action="account">${icon('sparkles', 21)}<span>Account</span></button>
       <button class="side-link" data-action="add-game">${icon('plus', 21)}<span>Add game</span></button>
     </nav>
     <div class="side-section">
@@ -775,8 +777,10 @@ function renderLibrary() {
     <div class="lib-head">
       <div>
         <h1>Library</h1>
-        <p class="sub">Your games and their mods. Hilt keeps every mod in its own library and copies files into the game only while the mod is on.</p>
+        <p class="sub">Select a game to play or manage its mods.</p>
       </div>
+      <button class="pill ghost" data-action="all-games">All games</button>
+      <button class="pill ghost" data-action="library-fullscreen" title="Toggle full screen (F11)">Full screen</button>
       <button class="pill primary" data-action="add-game">${icon('plus', 18)}Add game</button>
     </div>
     ${S.overview.games.length ? `<nav class="dl-switch lib-filters">${[['all','All games'],['modded','With mods'],['enabled','Mods enabled']].map(([id,name])=>`<button class="pill ${S.libraryFilter===id?'white':'ghost'} sm" data-action="library-filter" data-id="${id}">${name}</button>`).join('')}</nav>`:''}
@@ -785,13 +789,16 @@ function renderLibrary() {
       games.length
         ? `<div class="game-grid">${games
             .map(
-              (g) => `<button class="game-card" data-action="open-game" data-id="${h(g.id)}">
-              <div class="game-card-art" ${S.art[g.id]?.wallpaper ? `style="background-image:url('${S.art[g.id]!.wallpaper}')"` : ''}></div>
+              (g) => {
+                const art = S.art[g.id];
+                const artwork = art?.cover || art?.wallpaper || art?.header;
+                return `<button class="game-card" data-action="open-game" data-id="${h(g.id)}">
+              <div class="game-card-art" ${artwork ? `style="background-image:url('${h(artwork)}')"` : ''}></div>
               <div class="game-card-body">
-                ${coverTile(g.id, g.name, 'sm')}
                 <div class="game-card-text"><div class="t">${h(g.name)}</div><div class="s">${g.mods} mod${g.mods === 1 ? '' : 's'} · ${g.enabled} on</div></div>
               </div>
-            </button>`,
+            </button>`;
+              },
             )
             .join('')}</div>`
         : ''
@@ -826,6 +833,10 @@ const GROUPS: { id: Group; title: string; icon: IconName; hint: string }[] = [
   { id: 'natives', title: 'Loose file mods', icon: 'files', hint: 'natives folder, needs Loose File Loader' },
   { id: 'other', title: 'Other files', icon: 'package', hint: 'Copied into the game folder as-is' },
 ];
+
+function autoMods() {
+  return localStorage.getItem('hilt.autoMods') !== 'off';
+}
 
 function seg(on: boolean, attrs: string, busy = false, disabled = false) {
   return `<div class="seg ${busy ? 'busy' : ''} ${disabled ? 'disabled' : ''}" ${attrs}>
@@ -872,7 +883,8 @@ function renderModFeed(game: GameView) {
   const message = source === 'gtagarage' ? 'Browse GTAGarage by game and category.' : feed?.error
     ? 'The mod library could not be loaded.' : !cards ? 'Loading mods…' : query ? 'No matching mods in this list.' : 'No matching mods found for this game.';
   return `<section class="card mod-feed"><div class="mod-feed-heading"><h2>Discover mods</h2>
-    <button class="pill ghost sm" data-action="browse-mod-source" data-source="${h(source)}">Browse library ${icon('external',14)}</button></div>
+    <button class="pill ghost sm" data-action="browse-mod-source" data-source="${h(source)}">Browse library ${icon('external',14)}</button>
+    <button class="pill ${autoMods() ? 'white' : 'ghost'} sm" aria-pressed="${autoMods()}" data-action="mod-auto">Auto-install downloads: ${autoMods() ? 'On' : 'Off'}</button></div>
     <div class="overlay-tools">${game.mod_sources.map(item => `<button class="pill ${item.key === source ? 'white' : 'ghost'} sm" aria-pressed="${item.key === source}" data-action="mod-feed-source" data-source="${h(item.key)}">${h(item.label)}</button>`).join('')}</div>
     ${cards?.length ? `<div class="mod-feed-grid">${cards.map(card => `<button class="mod-feed-card" data-action="browse-mod-source" data-source="${h(source)}" data-link="${h(card.url)}">
       ${card.image ? `<img src="${h(card.image)}" loading="lazy" alt="">` : ''}<strong>${h(card.name)}</strong>${card.author ? `<small>${h(card.author)}</small>` : ''}</button>`).join('')}</div>`
@@ -950,7 +962,7 @@ function renderGame() {
             ? S.cheats?.supported ? `<div id="cheat-panel">${renderCheats(S.cheats)}</div>` : noCheats()
             : renderModFeed(v) + fluffyBanner + sections + empty
       }</div>
-      <div class="col-side">${S.tab === 'looks' ? looksCard(S.looks) : ''}${statusCard(v)}${S.tab === 'cheats' && S.cheats?.supported ? cheatInfoCard(S.cheats) : S.tab === 'mods' ? detailCard(sel) : ''}</div>
+      <div class="col-side">${S.tab === 'looks' ? looksCard(S.looks) : ''}${statusCard(v)}${smoothCard()}${S.tab === 'cheats' && S.cheats?.supported ? cheatInfoCard(S.cheats) : S.tab === 'mods' ? detailCard(sel) : ''}</div>
     </div>
   </section>`;
 }
@@ -1006,6 +1018,19 @@ function bepActions(v: GameView) {
     return `<div class="st-actions"><button class="pill ghost sm" data-action="fw-remove" ${off ? 'disabled' : ''}>Remove</button></div>`;
   }
   return '';
+}
+
+function smoothCard() {
+  const btn = (fps: number, label: string) => `<button class="pill ghost sm" data-action="smooth-cap" data-id="${fps}">${label}</button>`;
+  return `<div class="card">
+    <div class="card-head">${icon('play', 18)}<span>Smooth FPS</span></div>
+    <div class="card-group">
+      <div class="st-actions">${btn(30, '30')}${btn(40, '40')}${btn(60, '60')}${btn(70, '70')}</div>
+      <div class="st-actions">${btn(90, '90')}${btn(100, '100')}${btn(120, '120')}${btn(144, '144')}${btn(0, 'Off')}</div>
+      <div class="st-actions">${btn(15, '15 FPS warm-up')}</div>
+      <div class="help">Needs RTSS running. For steady frames, pick "front edge sync" in RTSS settings. 40 works best on a 120 Hz screen. Warm-up: play at 15 for a minute, then press 30.</div>
+    </div>
+  </div>`;
 }
 
 function statusCard(v: GameView) {
@@ -1416,15 +1441,21 @@ function render() {
     main.scrollTop = 0;
   }
   renderSidebar();
-  if (S.page.kind === 'assist') mountAssist();
+  if (S.page.kind === 'account') void mountAccount(toast);
+  else if (S.page.kind === 'assist') mountAssist();
   else if (S.page.kind === 'downloads') mountDownloads();
   else if (S.page.kind === 'overlay') void mountOverlay();
   else if (S.page.kind === 'controllers') void mountControllers(toast);
+  else if (S.page.kind === 'all') mountAllGames((n) => void go({ kind: 'entry', n }));
+  else if (S.page.kind === 'entry') void mountGameEntry(S.page.n, S.overview.games, {
+    open: (id) => void go({ kind: 'game', id }),
+    add: (exe, name) => void addGameFromExe(exe, name),
+  });
   else $('#main').innerHTML = S.page.kind === 'library' ? renderLibrary() : renderGame();
   const search = $<HTMLInputElement>('#search');
-  search.disabled = S.page.kind === 'overlay' || S.page.kind === 'controllers';
-  search.value = S.page.kind === 'library' ? S.libraryQuery : S.page.kind === 'downloads' ? downloadQuery() : S.page.kind === 'assist' ? assistQuery() : S.search;
-  search.placeholder = S.page.kind === 'controllers' ? 'Controllers' : S.page.kind === 'overlay' ? 'Overlay settings' : S.page.kind === 'downloads' ? 'Search your sources' : S.page.kind === 'assist' ? 'Search games and cheat names' : S.page.kind === 'game' ? (S.tab === 'cheats' ? 'Search cheats' : S.tab === 'looks' ? 'Search presets' : 'Search mods') : 'Search library';
+  search.disabled = S.page.kind === 'account' || S.page.kind === 'overlay' || S.page.kind === 'controllers';
+  search.value = S.page.kind === 'all' ? allQuery() : S.page.kind === 'library' ? S.libraryQuery : S.page.kind === 'downloads' ? downloadQuery() : S.page.kind === 'assist' ? assistQuery() : S.search;
+  search.placeholder = S.page.kind === 'all' ? 'Search all games' : S.page.kind === 'account' ? 'Account' : S.page.kind === 'controllers' ? 'Controllers' : S.page.kind === 'overlay' ? 'Overlay settings' : S.page.kind === 'downloads' ? 'Search your sources' : S.page.kind === 'assist' ? 'Search games and cheat names' : S.page.kind === 'game' ? (S.tab === 'cheats' ? 'Search cheats' : S.tab === 'looks' ? 'Search presets' : 'Search mods') : 'Search library';
   updateArrows();
 }
 
@@ -1467,6 +1498,22 @@ async function installFlow(paths?: string[]) {
   }
   if (!picked.length) return;
   try {
+    const risky = await api.inspectArchives(picked);
+    if (risky.length) {
+      const body =
+        `<p class="sub">These mods contain programs or scripts that can run on your PC. Add them only if you trust where they came from.</p>` +
+        risky
+          .map(
+            (a) =>
+              `<p><b>${h(a.source)}</b> (${a.programs.length} of ${a.files} files)<br>${a.programs.slice(0, 8).map(h).join('<br>')}${a.programs.length > 8 ? `<br>and ${a.programs.length - 8} more` : ''}</p>`,
+          )
+          .join('');
+      const r = await modal('Check before adding', body, [
+        { label: 'Cancel', value: 'cancel' },
+        { label: 'Add to library', value: 'ok', style: 'primary' },
+      ]);
+      if (r?.value !== 'ok') return;
+    }
     const out = await api.importMods(id, picked);
     const ok = out.filter((o) => o.ok);
     const bad = out.filter((o) => !o.ok);
@@ -1885,8 +1932,10 @@ document.addEventListener('click', async (e) => {
       enterFind();
       return go({ kind: 'downloads' });
     case 'overlay': return go({ kind: 'overlay' });
+    case 'account': return go({ kind: 'account' });
     case 'controllers': return go({ kind: 'controllers' });
-    case 'bigpicture': return void openBigPicture();
+    case 'all-games': return go({ kind: 'all' });
+    case 'library-fullscreen': return fullscreenLibrary(true);
     case 'library-filter':
       S.libraryFilter=el.dataset.id??'all';return render();
     case 'assist-library':
@@ -1929,6 +1978,9 @@ document.addEventListener('click', async (e) => {
     case 'mod-feed-source':
       if (S.view) modSources.set(S.view.id, el.dataset.source!);
       return render();
+    case 'mod-auto':
+      localStorage.setItem('hilt.autoMods', autoMods() ? 'off' : 'on');
+      return render();
     case 'mod-feed-retry':
       if (S.view) modFeeds.delete(modFeedKey(S.view, modSources.get(S.view.id) ?? 'nexus'));
       return render();
@@ -1944,6 +1996,16 @@ document.addEventListener('click', async (e) => {
         try {
           await api.launchGame(S.view.id);
           toast('Starting the game…');
+        } catch (err) {
+          toast(errText(err), 'error');
+        }
+      }
+      return;
+    case 'smooth-cap':
+      if (S.view) {
+        try {
+          const fps = await api.smoothCap(S.view.id, Number(el.dataset.id));
+          toast(fps ? `Capped at ${fps} FPS.` : 'FPS cap removed.');
         } catch (err) {
           toast(errText(err), 'error');
         }
@@ -2065,6 +2127,7 @@ document.addEventListener('click', async (e) => {
 });
 
 $<HTMLInputElement>('#search').addEventListener('input', (e) => {
+  if(S.page.kind==='all'){allQuery((e.target as HTMLInputElement).value);return;}
   if(S.page.kind==='library'){S.libraryQuery=(e.target as HTMLInputElement).value;$('#main').innerHTML=renderLibrary();return;}
   if (S.page.kind === 'downloads') { downloadQuery((e.target as HTMLInputElement).value); return; }
   if (S.page.kind === 'assist') { assistQuery((e.target as HTMLInputElement).value); return; }
@@ -2107,30 +2170,68 @@ async function downloadsChanged() {
   await refreshDownloads();
 }
 initSfx();
+initAccount(() => S.overview.games, toast);
 initDownloads(toast, downloadsChanged);
 // Looks marketplace: re-render when its list, thumbnails or apply progress change.
 initMarket(() => {
   if (S.page.kind === 'game' && S.tab === 'looks') render();
 });
 void listen('downloads-updated', downloadsChanged);
-initBigPicture({
-  overview: () => S.overview,
-  art: async (id) => {
-    if (!S.art[id]) S.art[id] = await api.gameArt(id).catch(() => ({ wallpaper: null, logo: null, cover: null, header: null }));
-    return S.art[id]!;
-  },
-  refresh: loadOverview,
-  toast,
+
+// A mod downloaded in the mod library window: import it, and turn it on if nothing needs a decision.
+let modQueue = Promise.resolve();
+void listen<{ id: string; name: string; path: string | null; ok: boolean }>('mod-download', ({ payload }) => {
+  const { id, name, path, ok } = payload;
+  if (!ok) return toast(`Download failed: ${name}`, 'error');
+  if (!path) return toast(`Downloading ${name}…`);
+  modQueue = modQueue.then(() => addDownloadedMod(id, path, name)).catch(e => toast(`${name}: ${errText(e)}`, 'error'));
 });
-void listen('big-picture', () => void openBigPicture());
-initPadNav(toast);
+async function addDownloadedMod(id: string, path: string, name: string) {
+  const programs = await invoke<unknown[]>('inspect_archives', { paths: [path] });
+  const [done] = await invoke<{ ok: boolean; mod_id: string | null; needs_option: boolean; error: string | null }[]>('import_mods', { id, paths: [path] });
+  if (!done?.ok || !done.mod_id) throw done?.error ?? 'Import failed.';
+  let held = '';
+  if (!autoMods()) held = 'auto-install is off';
+  else if (programs.length) held = 'it contains programs or scripts, so check it first';
+  else if (done.needs_option) held = 'pick a version first';
+  else {
+    const check = await invoke<{ files: number; conflicts: string[] }>('check_install', { id, modId: done.mod_id });
+    if (!check.files) held = 'Hilt found no files it can install';
+    else if (check.conflicts.length) held = `${check.conflicts.length} file conflict(s)`;
+    else await invoke('set_mod_enabled', { id, modId: done.mod_id, enabled: true }).catch(e => { held = errText(e); });
+  }
+  if (S.view?.id === id) {
+    S.view = await invoke<NonNullable<typeof S.view>>('game_view', { id });
+    render();
+  }
+  toast(held ? `${name} added but left off: ${held}` : `${name} installed and turned on`, held ? 'warn' : 'ok');
+}
+async function fullscreenLibrary(toggle = false) {
+  try {
+    const win = getCurrentWindow();
+    if (toggle && await win.isFullscreen()) {
+      await win.setFullscreen(false);
+      return;
+    }
+    await go({ kind: 'library' });
+    await win.setFullscreen(true);
+  } catch (e) { toast(errText(e), 'error'); }
+}
+
+document.addEventListener('keydown', e => {
+  if (e.key !== 'F11') return;
+  e.preventDefault();
+  if (!e.repeat) void fullscreenLibrary(true);
+});
+void listen('big-picture', () => void fullscreenLibrary());
+initPadNav(toast, () => void fullscreenLibrary(true));
 // If Hilt was closed or crashed in the middle of an install, put the game folder back now.
 void api
   .recoverInstalls()
   .then(async (notes) => {
     for (const n of notes) {
-      if (n.problems.length) toast(`${n.game}: an interrupted install couldn't be fully undone. ${n.problems[0]}`, 'error');
-      else toast(`${n.game}: an install was cut off last time. Hilt put the original files back.`, 'warn');
+      if (n.problems.length) toast(`${n.game}: an interrupted mod change couldn't be fully undone. ${n.problems[0]}`, 'error');
+      else toast(`${n.game}: a mod change was cut off last time. Hilt put the files back as they were.`, 'warn');
     }
     if (notes.length) await loadOverview();
   })
@@ -2149,7 +2250,7 @@ void listen<Parameters<typeof captureDownload>[0]>('download-link', async ({payl
     toast(errText(e), 'error');
   }
   render();
-  invoke<boolean>('launch_flags').then((on) => { if (on) void openBigPicture(); }).catch(() => {});
+  invoke<boolean>('launch_flags').then((on) => { if (on) void fullscreenLibrary(); }).catch(() => {});
   if (!S.overview.games.length) void detect();
   // Fetch artwork for the library cards in the background.
   for (const g of S.overview.games) {

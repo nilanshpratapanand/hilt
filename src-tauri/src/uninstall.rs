@@ -152,9 +152,14 @@ pub async fn uninstall_game(app: tauri::AppHandle, id: String) -> Result<String>
                 return Ok("Steam is asking to confirm. Hilt drops the game from the library once Steam has removed it.".into())
             }
             Plan::Uninstaller { exe, .. } => {
-                let status = Command::new(&exe).current_dir(exe.parent().unwrap_or(Path::new("."))).status().map_err(|e| format!("Couldn't start the uninstaller: {e}"))?;
-                if !status.success() || g.exe.try_exists().map_err(err)? {
-                    return Err(if status.success() { "The uninstaller finished but the game is still there.".into() } else { "Uninstall cancelled.".into() });
+                let dir = exe.parent().unwrap_or(Path::new("."));
+                let success = match Command::new(&exe).current_dir(dir).status() {
+                    Ok(s) => s.success(),
+                    Err(e) if crate::app::needs_elevation(&e) => crate::app::run_as_admin(&exe, dir, true)? == Some(0),
+                    Err(e) => return Err(format!("Couldn't start the uninstaller: {e}")),
+                };
+                if !success || g.exe.try_exists().map_err(err)? {
+                    return Err(if success { "The uninstaller finished but the game is still there.".into() } else { "Uninstall cancelled.".into() });
                 }
             }
             Plan::Folder { .. } => {}

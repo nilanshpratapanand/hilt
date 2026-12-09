@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use tauri::webview::DownloadEvent;
 use tauri::{AppHandle, Emitter, State};
 
 type Res<T> = Result<T, String>;
@@ -230,6 +231,15 @@ fn label_of(kinds: &[Kind]) -> String {
     main.map(|k| k.label().to_string()).unwrap_or_else(|| "Mod".into())
 }
 
+/// The install plan for this mod in this game's layout.
+fn plan_mod(lib: &Library, m: &LibraryMod, game_dir: &std::path::Path, has_storage: bool) -> hilt_core::Result<hilt_core::analyze::Analysis> {
+    let mut a = lib.analysis(m, has_storage)?;
+    if game_dir.join("BepInEx").is_dir() {
+        hilt_core::analyze::for_bepinex(&mut a, &m.id);
+    }
+    Ok(a)
+}
+
 fn items_for(lib: &Library, m: &LibraryMod, files: &[hilt_core::analyze::PlannedFile]) -> Vec<Item> {
     let root = lib.files_dir(&m.id);
     files.iter().map(|f| Item { src: paths::join(&root, &f.src_rel), target_rel: f.target_rel.clone() }).collect()
@@ -245,7 +255,7 @@ fn build_game_view(st: &AppState, g: &GameProfile) -> Res<GameView> {
     let mut mods = Vec::new();
 
     for m in lib.list().map_err(err)? {
-        let a = lib.analysis(&m, fw.storage_dir).map_err(err)?;
+        let a = plan_mod(&lib, &m, &g.dir, fw.storage_dir).map_err(err)?;
         let kinds = a.kinds();
         let enabled = state.is_installed(&m.id);
         let mut warnings = Vec::new();
@@ -801,6 +811,30 @@ pub struct ImportOutcome {
     error: Option<String>,
 }
 
+#[derive(Serialize)]
+pub struct ArchivePrograms {
+    source: String,
+    files: usize,
+    programs: Vec<String>,
+}
+
+/// Programs and scripts inside the picked archives, read without extracting. Archives that
+/// can't be listed are left out here; importing them reports why.
+#[tauri::command]
+pub async fn inspect_archives(paths: Vec<String>) -> Res<Vec<ArchivePrograms>> {
+    Ok(paths
+        .iter()
+        .filter_map(|p| {
+            let path = PathBuf::from(p);
+            let entries = hilt_core::inventory::list(&path).ok()?;
+            let files = entries.len();
+            let programs: Vec<String> = entries.into_iter().filter(|e| e.runnable).map(|e| e.path).collect();
+            let source = path.file_name()?.to_string_lossy().into_owned();
+            (!programs.is_empty()).then_some(ArchivePrograms { source, files, programs })
+        })
+        .collect())
+}
+
 #[tauri::command]
 pub async fn import_mods(st: State<'_, AppState>, id: String, paths: Vec<String>) -> Res<Vec<ImportOutcome>> {
     let g = st.game(&id)?;
@@ -844,7 +878,7 @@ pub async fn check_install(st: State<'_, AppState>, id: String, mod_id: String) 
     let lib = st.library(&id);
     let m = lib.get(&mod_id).map_err(err)?;
     let fw_storage = g.dir.join("_storage_").is_dir();
-    let a = lib.analysis(&m, fw_storage).map_err(err)?;
+    let a = plan_mod(&lib, &m, &g.dir, fw_storage).map_err(err)?;
     let state = DeployState::load(&st.state_path(&id)).map_err(err)?;
     let backups = st.backups(&id);
     let dep = Deployer { game_dir: &g.dir, backup_root: &backups };
@@ -866,7 +900,7 @@ pub async fn check_install(st: State<'_, AppState>, id: String, mod_id: String) 
 }
 
 #[tauri::command]
-pub async fn set_mod_enabled(st: State<'_, AppState>, id: String, mod_id: String, enabled: bool) -> Res<GameView> {
+pub async fn set_mod_enabled(app: AppHandle, st: State<'_, AppState>, id: String, mod_id: String, enabled: bool) -> Res<GameView> {
     let g = st.game(&id)?;
     if is_running(&g.exe) {
         return Err("Close the game first. Windows locks mod files while it's running.".into());
@@ -878,7 +912,7 @@ pub async fn set_mod_enabled(st: State<'_, AppState>, id: String, mod_id: String
     let dep = Deployer { game_dir: &g.dir, backup_root: &backups };
     let done = if enabled {
         let m = lib.get(&mod_id).map_err(err)?;
-        let a = lib.analysis(&m, g.dir.join("_storage_").is_dir()).map_err(err)?;
+        let a = plan_mod(&lib, &m, &g.dir, g.dir.join("_storage_").is_dir()).map_err(err)?;
         if !a.options.is_empty() && m.option.is_none() {
             return Err("Pick which version of this mod to use first.".into());
         }
@@ -888,6 +922,11 @@ pub async fn set_mod_enabled(st: State<'_, AppState>, id: String, mod_id: String
     };
     // A failed uninstall may already have put some files back: record that before reporting.
     state.save(&state_path).map_err(err)?;
+    if let Err(e) = &done && access_denied(&e.to_string()) {
+        // The game folder needs administrator rights (for example under Program Files).
+        restart_elevated(&app)?;
+        return Err("Restarting Hilt as administrator. Try again once it opens.".into());
+    }
     done.map_err(err)?;
     build_game_view(&st, &g)
 }
@@ -929,7 +968,96 @@ pub async fn launch_game(st: State<'_, AppState>, id: String) -> Res<()> {
     if is_running(&g.exe) {
         return Err("The game is already running.".into());
     }
-    Command::new(&g.exe).current_dir(&g.dir).spawn().map_err(|e| format!("Couldn't start the game: {e}"))?;
+    match Command::new(&g.exe).current_dir(&g.dir).spawn() {
+        Ok(_) => Ok(()),
+        // ERROR_ELEVATION_REQUIRED: the UAC prompt starts just this game as administrator.
+        Err(e) if needs_elevation(&e) => run_as_admin(&g.exe, &g.dir, false).map(|_| ()),
+        Err(e) => Err(format!("Couldn't start the game: {e}")),
+    }
+}
+
+pub(crate) fn needs_elevation(e: &std::io::Error) -> bool {
+    cfg!(windows) && e.raw_os_error() == Some(740)
+}
+
+/// Windows refused a file change for lack of rights (not because a file is in use).
+pub(crate) fn access_denied(message: &str) -> bool {
+    message.contains("os error 5") || message.contains("Access is denied")
+}
+
+/// Starts a program through the UAC prompt. With `wait` it returns the exit code.
+#[cfg(windows)]
+pub(crate) fn run_as_admin(exe: &Path, dir: &Path, wait: bool) -> Res<Option<u32>> {
+    use std::{ffi::OsStr, os::windows::ffi::OsStrExt};
+    use windows_sys::Win32::{
+        Foundation::{CloseHandle, ERROR_CANCELLED, GetLastError},
+        System::Threading::{GetExitCodeProcess, WaitForSingleObject, INFINITE},
+        UI::Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW},
+    };
+    let wide = |s: &OsStr| s.encode_wide().chain([0]).collect::<Vec<u16>>();
+    let (verb, file, cwd) = (wide(OsStr::new("runas")), wide(exe.as_os_str()), wide(dir.as_os_str()));
+    // SAFETY: plain C struct; every pointer set below outlives the call.
+    let mut info: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
+    info.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
+    info.fMask = SEE_MASK_NOCLOSEPROCESS;
+    info.lpVerb = verb.as_ptr();
+    info.lpFile = file.as_ptr();
+    info.lpDirectory = cwd.as_ptr();
+    info.nShow = 1;
+    if unsafe { ShellExecuteExW(&mut info) } == 0 {
+        let e = unsafe { GetLastError() };
+        return Err(if e == ERROR_CANCELLED {
+            "This needs administrator permission and it was declined. Try again and choose Yes.".into()
+        } else {
+            format!("Couldn't start it as administrator (Windows error {e}).")
+        });
+    }
+    if info.hProcess.is_null() { return Ok(None); }
+    let mut code = 0u32;
+    unsafe {
+        if wait {
+            WaitForSingleObject(info.hProcess, INFINITE);
+            GetExitCodeProcess(info.hProcess, &mut code);
+        }
+        CloseHandle(info.hProcess);
+    }
+    Ok(wait.then_some(code))
+}
+#[cfg(not(windows))]
+pub(crate) fn run_as_admin(_: &Path, _: &Path, _: bool) -> Res<Option<u32>> {
+    Err("Administrator start needs Windows.".into())
+}
+
+#[cfg(windows)]
+fn is_admin() -> bool {
+    use windows_sys::Win32::{Foundation::CloseHandle, Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY}, System::Threading::{GetCurrentProcess, OpenProcessToken}};
+    // SAFETY: the token handle is closed before returning and the buffer matches the size passed.
+    unsafe {
+        let mut token = std::ptr::null_mut();
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) == 0 { return false; }
+        let mut e = TOKEN_ELEVATION { TokenIsElevated: 0 };
+        let mut n = 0;
+        let ok = GetTokenInformation(token, TokenElevation, &mut e as *mut _ as *mut _, std::mem::size_of::<TOKEN_ELEVATION>() as u32, &mut n);
+        CloseHandle(token);
+        ok != 0 && e.TokenIsElevated != 0
+    }
+}
+#[cfg(not(windows))]
+fn is_admin() -> bool { true }
+
+/// Shows the UAC prompt. Hilt only closes once the administrator copy has been allowed to start.
+fn restart_elevated(app: &AppHandle) -> Res<()> {
+    if is_admin() { return Err("Windows still denied access even with administrator rights. Check the folder's permissions.".into()); }
+    let exe = std::env::current_exe().map_err(err)?.to_string_lossy().replace('\'', "''");
+    let script = format!(
+        "$ErrorActionPreference='Stop'; Start-Process -FilePath '{exe}' -Verb RunAs -ArgumentList '--after-pid','{}'",
+        std::process::id()
+    );
+    let status = hidden(&mut Command::new("powershell")).args(["-NoProfile", "-Command", &script]).status().map_err(err)?;
+    if !status.success() {
+        return Err("This game needs administrator rights. Press Play again and choose Yes.".into());
+    }
+    app.exit(0);
     Ok(())
 }
 
@@ -1022,8 +1150,44 @@ pub async fn browse_mod_source(app: AppHandle, st: State<'_, AppState>, id: Stri
         .title(format!("{} · {}", game.name, library.label))
         .inner_size(1160.0, 780.0)
         .on_navigation(|url| url.scheme() == "https")
+        // A mod archive the user chose to download is saved for this game and handed to the
+        // main window to import. Anything else downloads as usual.
+        .on_download({
+            let (app, id, folder) = (app.clone(), id.clone(), st.game_data(&id).join("mod-downloads"));
+            let pending = Mutex::new(std::collections::HashMap::<String, PathBuf>::new());
+            move |_, event| {
+                match event {
+                    DownloadEvent::Requested { url, destination } => {
+                        let Some(name) = destination.file_name().map(|n| n.to_owned()) else { return true };
+                        let archive = Path::new(&name).extension().is_some_and(|e| ["zip", "7z", "rar"].iter().any(|x| e.eq_ignore_ascii_case(x)));
+                        if !archive { return true; }
+                        let dir = folder.join(uuid::Uuid::new_v4().to_string());
+                        if std::fs::create_dir_all(&dir).is_err() { return true; }
+                        *destination = dir.join(&name);
+                        if let Ok(mut map) = pending.lock() { map.insert(url.to_string(), destination.clone()); }
+                        let _ = app.emit_to("main", "mod-download", ModDownload { id: id.clone(), name: name.to_string_lossy().into_owned(), path: None, ok: true });
+                    }
+                    DownloadEvent::Finished { url, success, .. } => {
+                        let Some(path) = pending.lock().ok().and_then(|mut map| map.remove(url.as_str())) else { return true };
+                        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                        let _ = app.emit_to("main", "mod-download", ModDownload { id: id.clone(), name, path: success.then(|| path.to_string_lossy().into_owned()), ok: success });
+                    }
+                    _ => {}
+                }
+                true
+            }
+        })
         .build().map_err(err)?;
     Ok(())
+}
+
+#[derive(Serialize, Clone)]
+struct ModDownload {
+    id: String,
+    name: String,
+    /// Set once the file is complete.
+    path: Option<String>,
+    ok: bool,
 }
 
 // ---------- ReShade ----------

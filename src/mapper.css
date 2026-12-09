@@ -1,0 +1,70 @@
+.map-wrap { margin-top: 22px; padding: 22px 24px 26px; }
+.map-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; }
+.map-head h2 { margin: 0 0 4px; font-size: 18px; letter-spacing: -0.01em; }
+.map-sub { margin: 0; color: var(--muted); max-width: 560px; line-height: 1.5; }
+.map-switch { display: inline-flex; align-items: center; gap: 10px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.map-switch input { position: absolute; opacity: 0; pointer-events: none; }
+.map-switch span { width: 40px; height: 22px; border-radius: 999px; background: var(--panel-3); border: 1px solid var(--line-2); position: relative; transition: background .2s var(--ease); }
+.map-switch span::after { content: ''; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--muted); transition: transform .2s var(--ease), background .2s var(--ease); }
+.map-switch input:checked + span { background: rgba(200, 240, 49, .22); border-color: rgba(200, 240, 49, .5); }
+.map-switch input:checked + span::after { transform: translateX(18px); background: var(--accent); }
+.map-switch input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+.map-warn { margin-top: 14px; padding: 12px 16px; border-radius: var(--r-row); background: rgba(245, 197, 66, .1); border: 1px solid rgba(245, 197, 66, .35); color: var(--warn); }
+.map-bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 18px; flex-wrap: wrap; }
+.map-tabs { display: flex; gap: 8px; flex-wrap: wrap; }
+.map-tab { border: 1px solid var(--line); background: var(--panel-2); color: var(--muted); border-radius: 999px; padding: 7px 14px; font: inherit; font-weight: 600; cursor: pointer; }
+.map-tab.on { color: var(--accent-ink); background: var(--accent); border-color: transparent; }
+.map-tab em { font-style: normal; opacity: .7; font-weight: 500; margin-left: 4px; }
+.map-status { display: flex; align-items: center; gap: 14px; color: var(--muted); font-size: 13px; }
+.map-status .dotg, .map-status .dotw { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 8px; background: var(--good); box-shadow: 0 0 10px rgba(125, 220, 111, .6); }
+.map-status .dotw { background: var(--warn); box-shadow: none; }
+.map-saved { font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 999px; background: var(--panel-3); }
+.map-saved.on { color: var(--good); }
+.map-hide { margin-top: 14px; padding: 12px 16px; border-radius: var(--r-row); background: var(--panel-2); border: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.map-hide p { margin: 4px 0 0; color: var(--muted); font-size: 13px; max-width: 60ch; }
+.map-hide .map-switch { flex-shrink: 0; }
+.map-learn { margin-top: 14px; padding: 11px 16px; border-radius: var(--r-row); background: var(--panel-2); border: 1px solid var(--line); color: var(--muted); min-height: 20px; }
+.map-learn strong { color: var(--text); }
+.map-learn.live { border-color: rgba(200, 240, 49, .5); color: var(--text); animation: mapPulse 1.2s ease-in-out infinite; }
+.map-learn.ok { border-color: rgba(125, 220, 111, .45); }
+.map-learn.warn { border-color: rgba(245, 197, 66, .45); color: var(--warn); }
+.map-x { margin-left: 8px; border: 0; background: var(--panel-3); color: var(--text); border-radius: 999px; padding: 3px 12px; cursor: pointer; font: inherit; }
+@keyframes mapPulse { 50% { box-shadow: 0 0 0 4px rgba(200, 240, 49, .08); } }
+.map-stage { margin-top: 10px; }
+.map-svg { width: 100%; height: auto; display: block; }
+.map-svg .body { fill: rgba(255, 255, 255, .025); stroke: rgba(255, 255, 255, .5); stroke-width: 1.6; }
+.map-svg .part { fill: rgba(255, 255, 255, .06); stroke: rgba(255, 255, 255, .55); stroke-width: 1.4; transition: fill .08s linear, stroke .08s linear; }
+.map-svg .part.on { fill: var(--accent); stroke: var(--accent); filter: drop-shadow(0 0 7px rgba(200, 240, 49, .75)); }
+.map-svg .well { fill: rgba(0, 0, 0, .25); stroke: rgba(255, 255, 255, .22); stroke-width: 1.2; }
+.map-svg .stk.moved { stroke: var(--accent); }
+.map-svg .lead { fill: none; stroke: rgba(255, 255, 255, .22); stroke-width: 1.1; transition: stroke .08s linear; }
+.map-svg .anchor { fill: rgba(255, 255, 255, .35); transition: fill .08s linear; }
+.map-svg .lead.on { stroke: var(--accent); stroke-width: 1.6; }
+.map-svg .anchor.on { fill: var(--accent); }
+.map-svg .call { cursor: pointer; outline: none; }
+.map-svg .call-bg { fill: var(--panel-2); stroke: var(--line-2); stroke-width: 1; transition: fill .15s var(--ease), stroke .15s var(--ease); }
+.map-svg .call:hover .call-bg, .map-svg .call:focus-visible .call-bg { fill: var(--panel-3); stroke: rgba(200, 240, 49, .6); }
+.map-svg .call.learning .call-bg { fill: rgba(200, 240, 49, .14); stroke: var(--accent); animation: mapPulse 1s ease-in-out infinite; }
+.map-svg .call-name { fill: var(--text); font-size: 13px; font-weight: 700; font-family: inherit; pointer-events: none; }
+.map-svg .call-val { fill: var(--muted); font-size: 11.5px; font-family: inherit; pointer-events: none; }
+.map-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; margin-top: 18px; }
+.map-card { background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--r-card); padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; }
+.map-card h3 { margin: 0; font-size: 14px; }
+.map-curve { width: 84px; height: 84px; flex: none; }
+.map-tune { display: flex; gap: 16px; align-items: flex-start; }
+.map-tune .map-sliders { flex: 1; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.map-curve rect { fill: rgba(0, 0, 0, .25); stroke: var(--line-2); }
+.map-curve .ref { stroke: rgba(255, 255, 255, .15); stroke-dasharray: 3 3; }
+.map-curve .cv { fill: none; stroke: var(--accent); stroke-width: 2; }
+.map-curve .dot { fill: #fff; }
+.map-row { display: grid; grid-template-columns: 120px 1fr 40px; align-items: center; gap: 10px; color: var(--muted); font-size: 13px; }
+.map-row input[type=range] { accent-color: var(--accent); width: 100%; }
+.map-row output { color: var(--text); font-variant-numeric: tabular-nums; text-align: right; }
+.map-checks { display: flex; gap: 18px; color: var(--muted); font-size: 13px; }
+.map-checks input { appearance: none; width: 16px; height: 16px; border-radius: 5px; border: 1px solid var(--line-2); background: var(--panel-3); margin: 0 8px -3px 0; cursor: pointer; display: inline-block; }
+.map-checks input:checked { background: var(--accent); border-color: transparent; box-shadow: inset 0 0 0 3px var(--panel-3); }
+.map-checks label { cursor: pointer; }
+.map-svg .lead { stroke-width: 1; }
+.map-actions { margin-top: auto; }
+.map-empty { margin-top: 18px; color: var(--muted); padding: 22px 4px; }
+

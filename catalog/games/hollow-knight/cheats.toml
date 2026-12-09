@@ -87,11 +87,21 @@ name = "Charm Notches"
 category = "Inventory"
 control = "number"
 hotkey = "F7"
-help = "How many charm notches you have, up to 11. 0 keeps your own."
+help = "How many charm notches you have, up to 40. 0 keeps your own."
 status = "untested"
 notes = "Writes PlayerData.charmSlots; your own count is put back at 0."
-args = { min = 0.0, max = 11.0, step = 1.0, default = 0.0, unit = "" }
+args = { min = 0.0, max = 40.0, step = 1.0, default = 0.0, unit = "" }
 readout = { type = "number", key = "charm_slots", text = "{n} now" }
+
+[[cheat]]
+id = "free_notches"
+name = "Unlimited Charm Notches"
+category = "Inventory"
+control = "toggle"
+hotkey = "F12"
+help = "Equip any charms you like. A notch always stays free, so you are never overcharmed."
+status = "untested"
+notes = "Keeps PlayerData.charmSlots above charmSlotsFilled and clears overcharmed; your own count is put back when off."
 
 [[cheat]]
 id = "one_hit_kill"

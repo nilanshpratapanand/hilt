@@ -63,4 +63,4 @@ app id, anti-cheat. Cached in `detect.json`; the next start shows the cache at o
   letters. `detect_games(rescan)` runs off the UI thread, saves the scan to `detect.json` and
   reuses it until "Scan all drives" is pressed. Library panel shows engine, where each game was
   found and an anti-cheat tag. `tsc` clean, core 36 tests, app 3 tests.
-- Not done: progress and cancel in the UI during a scan, screenshots of the new panel.
+- Update, 3 December 2026. The Library listens for `detect-progress` and offers Cancel. The host emits directory and match counts and handles `cancel_detect`. A cancelled scan returns partial results and skips the cache write. This audit checked the wiring in `src/main.ts` and `src-tauri/src/app.rs`.

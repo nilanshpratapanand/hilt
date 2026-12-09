@@ -1,0 +1,11 @@
+name = "hilt-accounts"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "hilt-accounts"
+database_id = "REPLACE_AFTER_d1_create"
+
+[vars]
+BASE_URL = "https://hilt-accounts.REPLACE.workers.dev"

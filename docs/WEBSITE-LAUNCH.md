@@ -2,6 +2,8 @@
 
 Decision memo · 25 November 2026 · India-first Windows beta. Prices and thresholds below are experiments. Reconfirm provider fees, taxes and merchant eligibility before enabling checkout.
 
+The current website implements the static workbench and presents Plus as a proposed plan. The implemented save-sharing workflow uses a player-selected sync folder. Hosted loadout history, account billing and a tested public-installer download remain launch work. See the [implementation audit](Hilt-implementation-audit.xlsx).
+
 ## What customers would pay for
 
 Start with people who reinstall Windows, use two PCs, or maintain several modded setups. Their costly moment is reconstructing a working loadout. Save a private manifest of mod names, versions, checksums and preferences. Show what is missing and let the player supply authorized files. An acceptance test is rebuilding the same configuration on a clean machine. Never promise recovery of an unavailable mod binary.

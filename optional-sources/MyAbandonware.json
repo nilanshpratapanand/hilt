@@ -1,0 +1,24 @@
+{
+  "hiltSource": 1,
+  "name": "My Abandonware · Windows",
+  "catalog": {
+    "type": "pagedLinks",
+    "url": "https://www.myabandonware.com/browse/platform/windows/popular/?pl%5B0%5D=win&nsld=1",
+    "links": ".search-games a.c-game-card__title[href^='/game/']"
+  },
+  "controls": [
+    {
+      "host": "myabandonware.com",
+      "path": "/game/",
+      "steps": [
+        {
+          "selector": "#downloads_windows a.game-downloads__platform-download[href^='/download/']",
+          "preferNear": "RIP Version"
+        }
+      ]
+    }
+  ],
+  "fileHosts": [
+    "myabandonware.com"
+  ]
+}

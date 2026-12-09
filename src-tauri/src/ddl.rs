@@ -309,6 +309,21 @@ fn transfer(
     };
     let parallel = !(single || permanently_single);
     let segmented = r.ranges;
+    // Where each segment starts in the finished file (the end of the last one is the file size).
+    let offset = |i: usize| if i >= count { r.size } else { r.size / count as u64 * i as u64 };
+    let merged = work.join("assembled");
+    let journal = work.join("merge.json");
+    // Joining segments consumes them. The journal records how many are already in `assembled`,
+    // so a restart carries on instead of downloading them again.
+    let merged_upto = if same {
+        fs::read(&journal)
+            .ok()
+            .and_then(|b| serde_json::from_slice::<(usize, usize)>(&b).ok())
+            .filter(|&(c, k)| c == count && k <= count && merged.exists())
+            .map_or(0, |(_, k)| k)
+    } else {
+        0
+    };
     let chunks: Vec<_> = (0..count)
         .map(|i| work.join(format!("chunk-{count}-{i}")))
         .collect();
@@ -320,6 +335,8 @@ fn transfer(
         }
     }
     if !same {
+        let _ = fs::remove_file(&merged);
+        let _ = fs::remove_file(&journal);
         // Invalidate every layout, including checkpoints from a previous fallback.
         for f in fs::read_dir(work).map_err(disk)? {
             let f = f.map_err(disk)?;
@@ -330,13 +347,14 @@ fn transfer(
         save_json(&checkpoint, &identity)?;
     }
     let stop = AtomicBool::new(false);
-    let done = AtomicU64::new(0);
+    let done = AtomicU64::new(offset(merged_upto));
     let received = AtomicU64::new(0);
     thread::scope(|scope| -> Result<()> {
         let mut tasks = Vec::new();
         let jobs: Vec<(&PathBuf, Option<(u64, u64)>)> = chunks
             .iter()
             .enumerate()
+            .filter(|(i, _)| *i >= merged_upto)
             .map(|(i, path)| {
                 let bounds = segmented.then(|| {
                     (
@@ -388,12 +406,39 @@ fn transfer(
     if count == 1 {
         return Ok(chunks[0].clone());
     }
-    let merged = work.join("assembled");
-    let mut out = fs::File::create(&merged).map_err(disk)?;
-    for p in chunks {
-        std::io::copy(&mut fs::File::open(p).map_err(disk)?, &mut out).map_err(disk)?;
+    // Join the segments into one file. Each is deleted as soon as it is in, so the disk needs
+    // room for one extra segment, not a second copy of the whole file. Progress is reported so
+    // the bar keeps moving while this runs.
+    let mut out = fs::OpenOptions::new().write(true).create(true).truncate(false).open(&merged).map_err(disk)?;
+    out.set_len(offset(merged_upto)).map_err(disk)?;
+    out.seek(SeekFrom::Start(offset(merged_upto))).map_err(disk)?;
+    let mut buf = vec![0u8; 8 << 20];
+    let mut copied = offset(merged_upto);
+    let mut last = (Instant::now(), copied);
+    for k in merged_upto..count {
+        let mut src = fs::File::open(&chunks[k]).map_err(disk)?;
+        if src.metadata().map_err(disk)?.len() != offset(k + 1) - offset(k) {
+            return Err("PARTS_INCOMPLETE: a downloaded segment has the wrong size.".into());
+        }
+        loop {
+            let n = src.read(&mut buf).map_err(disk)?;
+            if n == 0 {
+                break;
+            }
+            out.write_all(&buf[..n]).map_err(disk)?;
+            copied += n as u64;
+            if last.0.elapsed() >= Duration::from_millis(400) {
+                let speed = (copied - last.1) as f64 / last.0.elapsed().as_secs_f64();
+                last = (Instant::now(), copied);
+                if !report(Progress { done: copied, total: r.size, speed: speed as u64, phase: "merge", ..Default::default() }) {
+                    return Err("Paused".into());
+                }
+            }
+        }
+        out.sync_all().map_err(disk)?;
+        save_json(&journal, &(count, k + 1))?;
+        fs::remove_file(&chunks[k]).map_err(disk)?;
     }
-    out.sync_all().map_err(disk)?;
     Ok(merged)
 }
 fn check_file(path: &Path, name: &str, size: u64) -> Result<()> {
@@ -588,6 +633,18 @@ pub(super) fn download(st: &Downloads, job: &Job, dir: &Path) -> Result<()> {
                 let legacy = attempt == 0
                     && (job.received > i || job.idm_sent)
                     && check_file(&final_path, &f.name, r.size).is_ok();
+                if !legacy {
+                    // Check the space before spending hours: what is still to download, one
+                    // segment of working room for joining the parts, and a 2 GB reserve.
+                    let need = r.size.saturating_sub(work_bytes(&work)) + r.size / 16 + (2u64 << 30);
+                    if let Ok(free) = free_bytes(dir) && free < need {
+                        let gb = |b: u64| b as f64 / (1u64 << 30) as f64;
+                        return Err(format!(
+                            "DISK_FULL: Not enough space here: {:.0} GB free, about {:.0} GB needed (the download, working room and a 2 GB reserve). Press Change folder and pick a drive with more space.",
+                            gb(free), gb(need)
+                        ));
+                    }
+                }
                 let path = if legacy {
                     final_path.clone()
                 } else if job.engine == Engine::Idm && r.referer.is_none() {

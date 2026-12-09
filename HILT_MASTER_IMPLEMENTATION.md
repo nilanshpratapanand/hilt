@@ -1,5 +1,7 @@
 # HILT --- Master Engineering Specification and Execution Protocol
 
+For the 3 December 2026 working-tree assessment, see the [implementation audit workbook](docs/Hilt-implementation-audit.xlsx). It maps the master phases and roadmap milestones to source evidence, open work and test results.
+
 **Audience:** Claude Code, OpenAI Codex, and repository contributors.\
 **Status:** Proposed implementation specification; existing repository capabilities must be audited before implementation.
 

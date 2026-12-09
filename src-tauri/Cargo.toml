@@ -18,6 +18,7 @@ tauri = { version = "2.12.6", features = [] }
 tauri-plugin-dialog = "2.8.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.10"
 uuid = { version = "1", features = ["v4"] }
 tempfile = "3.27.0"
 base64 = "0.23"
@@ -36,7 +37,8 @@ zip = { version = "9.7.0", default-features = false }  # reads zip sizes for the
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.55"
-windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_Media", "Win32_Media_Multimedia", "Win32_UI_Input_XboxController"] }
+vigem-client = "0.1"
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_LibraryLoader", "Win32_Storage_FileSystem", "Win32_System_Registry", "Win32_System_Threading", "Win32_Security", "Win32_Devices_HumanInterfaceDevice", "Win32_Devices_DeviceAndDriverInstallation", "Win32_System_IO", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_Media", "Win32_Media_Multimedia", "Win32_UI_Input_XboxController"] }
 
 [dev-dependencies]
 zip = "9.7.0"

@@ -19,9 +19,13 @@
     for (let i = steps.length - 1; i >= 0; i--) {
       if (used.has(i)) continue;
       const s = steps[i];
-      const nodes = [...document.querySelectorAll(s.selector || 'button,a[href],input[type="submit"],[role="button"]')].filter(el =>
+      let nodes = [...document.querySelectorAll(s.selector || 'button,a[href],input[type="submit"],[role="button"]')].filter(el =>
         visible(el) && !clicked.has(el) && (!s.label || label(el) === s.label.toLowerCase()) &&
         (!s.near || near(el,s.near)) && (!s.withoutDialog || !el.closest('dialog,[role="dialog"],[aria-modal="true"]')));
+      if (nodes.length > 1 && s.preferNear) {
+        nodes = nodes.filter(el => [...el.parentElement.children].some(sibling =>
+          sibling !== el && label(sibling) === s.preferNear.toLowerCase()));
+      }
       if (nodes.length !== 1) continue;
       // Do not act on a background button covered by a verification prompt or another window.
       const el = nodes[0]; el.scrollIntoView({block:'nearest'});

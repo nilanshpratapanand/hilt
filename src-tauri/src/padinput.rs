@@ -147,7 +147,10 @@ pub fn spawn(app: tauri::AppHandle) {
                 }
                 let mut now = PadState::default();
                 xinput_into(&mut now, &mut connected, slow_scan);
-                generic_into(&mut now, &generic);
+                // While the mapper has a virtual pad up it already carries these presses (through XInput).
+                if !crate::mapper::OWNS_PADS.load(std::sync::atomic::Ordering::Relaxed) {
+                    generic_into(&mut now, &generic);
+                }
                 if now != last {
                     let _ = app.emit("pad-state", &now);
                     last = now;

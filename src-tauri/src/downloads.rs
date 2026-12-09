@@ -57,6 +57,9 @@ enum Stage {
 #[derive(Clone, Serialize, Deserialize)]
 struct Job {
     #[serde(default)] moving_to:Option<PathBuf>,
+    /// Files are being moved to another folder: nothing else may touch this job.
+    #[serde(skip)]
+    relocating: bool,
     /// Archive relative to Files, saved before HatchZip starts consuming it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     extracting_archive: Option<PathBuf>,
@@ -343,6 +346,7 @@ fn enqueue(
     let mut jobs = st.jobs.lock().unwrap();
     jobs.push(Job {
         moving_to:None,
+        relocating: false,
         extracting_archive: None,
         id,
         name: name.into(),
@@ -416,6 +420,9 @@ pub fn control_download(st: State<'_, Downloads>, library: State<'_, AppState>, 
             .iter()
             .position(|j| j.id == id)
             .ok_or("Download not found.")?;
+        if jobs[index].relocating {
+            return Err("Wait for the files to finish moving.".into());
+        }
         if !matches!(
             jobs[index].stage,
             Stage::Paused | Stage::Failed | Stage::Queued | Stage::Ready | Stage::Complete
@@ -438,6 +445,9 @@ pub fn control_download(st: State<'_, Downloads>, library: State<'_, AppState>, 
         return Ok(());
     }
     st.edit(&id, |j| {
+        if j.relocating {
+            return Err("Wait for the files to finish moving.".into());
+        }
         match (action.as_str(), j.stage) {
             ("pause", Stage::Queued) => j.stage = Stage::Paused,
             ("pause", Stage::Downloading | Stage::Preparing) => j.stage = Stage::Pausing,
@@ -533,6 +543,95 @@ pub async fn relocate_download(app:AppHandle,id:String,destination:PathBuf)->Res
         }
         finish_move(&st,&library,&job)
     }).await.map_err(err)?
+}
+
+/// Copy a folder tree (used when a move crosses drives).
+fn copy_tree(from: &Path, to: &Path) -> Result<()> {
+    fs::create_dir_all(to).map_err(err)?;
+    for entry in fs::read_dir(from).map_err(err)? {
+        let entry = entry.map_err(err)?;
+        let target = to.join(entry.file_name());
+        if entry.file_type().map_err(err)?.is_dir() {
+            copy_tree(&entry.path(), &target)?;
+        } else {
+            fs::copy(entry.path(), &target).map_err(err)?;
+        }
+    }
+    Ok(())
+}
+
+/// Move a download that isn't finished (paused, failed or waiting) to another folder or drive,
+/// keeping every part already downloaded, then queue it again so it continues there. This is how
+/// a download that ran out of space carries on somewhere with room.
+#[tauri::command]
+pub async fn relocate_unfinished(app: AppHandle, id: String, destination: PathBuf) -> Result<()> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let st = app.state::<Downloads>();
+        st.owner()?;
+        let job = st.jobs.lock().unwrap().iter().find(|j| j.id == id).cloned().ok_or("Download not found.")?;
+        if job.relocating || !matches!(job.stage, Stage::Paused | Stage::Failed | Stage::Queued) || job.game.is_some() {
+            return Err("Pause the download first.".into());
+        }
+        if !own_folder(&job) {
+            return Err("This download's folder can't be moved.".into());
+        }
+        let new = destination.join(job.folder.file_name().ok_or("This download has no folder.")?);
+        if new == job.folder {
+            return Ok(());
+        }
+        if new.starts_with(&job.folder) {
+            return Err("Choose a folder outside the download's own folder.".into());
+        }
+        // A half-joined file left by an older version can't be continued (no record of how far it
+        // got), and the segments are all still there: drop it before moving, so it isn't copied.
+        if let Ok(parts) = fs::read_dir(job.folder.join("Files")) {
+            for part in parts.flatten() {
+                let dir = part.path();
+                if dir.join("assembled").is_file() && !dir.join("merge.json").is_file() {
+                    let _ = fs::remove_file(dir.join("assembled"));
+                }
+            }
+        }
+        st.edit(&id, |j| {
+            j.relocating = true;
+            j.stage = Stage::Paused;
+            j.detail = "Moving files to the new folder…".into();
+            Ok(())
+        })?;
+        let undo = |msg: String| {
+            let _ = st.edit(&id, |j| {
+                j.relocating = false;
+                j.detail = msg.clone();
+                Ok(())
+            });
+            msg
+        };
+        // A half-finished earlier move left a partial copy under this job's own name.
+        if new.exists() {
+            remove_tree(&new);
+        }
+        if let Err(e) = fs::create_dir_all(&destination).map_err(err) {
+            return Err(undo(e));
+        }
+        if fs::rename(&job.folder, &new).is_err() {
+            // Another drive: copy, and only drop the original once the copy is complete.
+            if let Err(e) = copy_tree(&job.folder, &new) {
+                remove_tree(&new);
+                return Err(undo(format!("Couldn't move the files: {e}")));
+            }
+            let old = job.folder.clone();
+            thread::spawn(move || { remove_tree(&old); });
+        }
+        st.edit(&id, |j| {
+            j.relocating = false;
+            j.folder = new.clone();
+            j.stage = Stage::Queued;
+            j.detail.clear();
+            Ok(())
+        })
+    })
+    .await
+    .map_err(err)?
 }
 
 pub fn spawn(app: AppHandle) {
@@ -733,7 +832,7 @@ fn shown_total(done: u64, total: u64, exact: bool) -> u64 {
     if exact {
         total.max(done)
     } else if done.saturating_mul(100) >= total.saturating_mul(97) {
-        done / 97 * 100 + 1
+        done.saturating_mul(100) / 97 + 1
     } else {
         total
     }
@@ -750,9 +849,19 @@ fn report_growth(st: &Downloads, id: &str, dir: &Path, total: u64, exact: bool, 
     }
 }
 
+/// HatchZip's exit codes in words: 3 means it checked the free space first and changed nothing.
+fn unpack_error(code: Option<i32>, stderr: &str) -> String {
+    match code {
+        Some(3) => "DISK_FULL: Not enough free space to unpack on this drive. Nothing was changed. Press Change folder and pick a drive with more space, or free some space, then retry.".into(),
+        Some(4) => "The downloaded archive is damaged. Remove it and download it again.".into(),
+        Some(5) => "The archive is password-protected.".into(),
+        _ => format!("HatchZip: {}", stderr.trim()),
+    }
+}
+
 /// Run a hidden child to the end while `dir` is measured for the progress bar.
-/// Returns (success, stderr).
-fn run_watched(st: &Downloads, id: &str, cmd: &mut Command, dir: &Path, total: u64, exact: bool) -> Result<(bool, String)> {
+/// Returns (exit code, stderr).
+fn run_watched(st: &Downloads, id: &str, cmd: &mut Command, dir: &Path, total: u64, exact: bool) -> Result<(Option<i32>, String)> {
     let mut child = hidden(cmd).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().map_err(err)?;
     let mut pipe = child.stderr.take();
     let reader = thread::spawn(move || {
@@ -771,7 +880,7 @@ fn run_watched(st: &Downloads, id: &str, cmd: &mut Command, dir: &Path, total: u
         thread::sleep(Duration::from_millis(700));
         report_growth(st, id, dir, total, exact, "unpack", &mut prev);
     };
-    Ok((status.success(), reader.join().unwrap_or_default()))
+    Ok((status.code(), reader.join().unwrap_or_default()))
 }
 
 fn walk_files(root: &Path) -> Result<Vec<PathBuf>> {
@@ -1185,7 +1294,7 @@ fn run_package(st: &Downloads, library: &AppState, job: &Job) -> Result<Option<S
                 return finish_progressive(st, library, job, &incoming, archive, &cache);
             }
             let (total, exact) = expected_size(&archives, &incoming, 2.0);
-            let (ok, stderr) = run_watched(
+            let (code, stderr) = run_watched(
                 st,
                 &job.id,
                 Command::new(hatch)
@@ -1196,8 +1305,8 @@ fn run_package(st: &Downloads, library: &AppState, job: &Job) -> Result<Option<S
                 total,
                 exact,
             )?;
-            if !ok {
-                return Err(format!("HatchZip: {}", stderr.trim()));
+            if code != Some(0) {
+                return Err(unpack_error(code, &stderr));
             }
             fs::rename(staging, &game).map_err(err)?;
         }
@@ -1218,7 +1327,7 @@ fn finish_progressive(st: &Downloads, library: &AppState, job: &Job, incoming: &
                 Ok(())
             })?;
             let (total, exact) = expected_size(std::slice::from_ref(&archive.to_owned()), incoming, 2.0);
-            let (ok, stderr) = run_watched(
+            let (code, stderr) = run_watched(
                 st,
                 &job.id,
                 Command::new(hatch).args(["extract", "--yes", "--verify-first", "--quiet", "--output"]).arg(&staging).arg(archive),
@@ -1226,8 +1335,8 @@ fn finish_progressive(st: &Downloads, library: &AppState, job: &Job, incoming: &
                 total,
                 exact,
             )?;
-            if !ok {
-                return Err(format!("HatchZip: {}", stderr.trim()));
+            if code != Some(0) {
+                return Err(unpack_error(code, &stderr));
             }
         }
         // HatchZip removes the archive after completion. A restart can land
@@ -1411,6 +1520,20 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let queue = root.path().join("downloads");
         let st = Downloads::load(queue.clone()).unwrap();
+        // A previously downloaded tool can seed this isolated fixture on offline machines.
+        // Tool::install still validates its executable hash before use.
+        if let Some(tools) = std::env::var_os("HILT_TEST_DOWNLOAD_TOOLS") {
+            let tools = PathBuf::from(tools);
+            for entry in fs::read_dir(tools).unwrap() {
+                let entry = entry.unwrap();
+                let executable = entry.path().join("hatchzip.exe");
+                if executable.is_file() {
+                    let dir = queue.join("tools").join(entry.file_name());
+                    fs::create_dir_all(&dir).unwrap();
+                    fs::copy(executable, dir.join("hatchzip.exe")).unwrap();
+                }
+            }
+        }
         let library = AppState::load(root.path().join("library")).unwrap();
         let file = DownloadFile {
             name: "fixture.zip".into(), urls: vec!["https://example.invalid/fixture.zip".into()], referer: None,
@@ -1488,6 +1611,7 @@ mod tests {
             }],
             stage: Stage::Preparing,
             moving_to:None,
+            relocating: false,
             extracting_archive: None,
             packages: Vec::new(),
             scores: Vec::new(),

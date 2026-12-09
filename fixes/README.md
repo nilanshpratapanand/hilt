@@ -1,5 +1,7 @@
 # Hilt fixes
 
+**3 December 2026 inventory.** This directory contains no fix-definition TOMLs. The desktop embeds the directory in `src-tauri/src/fixes_cmd.rs` and the core implements the fix types. The examples below document the format for future entries.
+
 One `.toml` file per game or engine, each holding `[[fix]]` entries. Hilt reads them when it is built; a bad entry fails `cargo test`, not the player's game.
 
 Kinds: `launch_arg` (lines in a command-line file), `ini_value`, `xml_attr` (exactly one match), `guide` (steps for the player, never applied).

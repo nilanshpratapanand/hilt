@@ -114,29 +114,6 @@ fn catch(url: &Url, suggested: Option<String>, referer: Option<&Url>) -> Caught 
     Caught { url: url.to_string(), name, referer: referer.filter(|r| web(r)).map(Url::to_string), error: None }
 }
 
-/// Read a release page (a FitGirl repack post, say) and list the files it links to, the same
-/// list the Hilt window offers after opening the page, without opening anything. None when
-/// the page lists no file set; an error when the page can't be read (the caller can still
-/// open it in the window).
-#[tauri::command]
-pub async fn read_page_files(page: String) -> std::result::Result<Option<crate::parts::PageFiles>, String> {
-    let url = Url::parse(page.trim()).map_err(|_| "That isn't a web link.".to_string())?;
-    if !matches!(url.scheme(), "http" | "https") {
-        return Err("That isn't a web link.".into());
-    }
-    let resp = crate::unlock::client()
-        .get(url.clone())
-        .send()
-        .await
-        .map_err(|e| if e.is_timeout() { "The page took too long to answer.".to_string() } else { format!("Couldn't read the page: {e}") })?;
-    if !resp.status().is_success() {
-        return Err(format!("The page answered {}.", resp.status()));
-    }
-    let base = resp.url().clone();
-    let html = resp.text().await.map_err(|e| format!("Couldn't read the page: {e}"))?;
-    Ok(crate::parts::page_files(&base, &crate::parts::anchors(&html)))
-}
-
 /// Open host pages in Hilt's catch window (reusing it if it's open). The first page shows now;
 /// the rest open one after another as each download is caught.
 #[tauri::command]

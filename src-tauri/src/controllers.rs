@@ -40,7 +40,7 @@ fn no_window(cmd: &mut std::process::Command) -> &mut std::process::Command {
 }
 
 #[cfg(windows)]
-fn oem_name(reg_key: &str) -> Option<String> {
+pub(crate) fn oem_name(reg_key: &str) -> Option<String> {
     use winreg::{RegKey, enums::HKEY_CURRENT_USER};
     if reg_key.is_empty() {
         return None;
@@ -49,6 +49,19 @@ fn oem_name(reg_key: &str) -> Option<String> {
         r"System\CurrentControlSet\Control\MediaProperties\PrivateProperties\Joystick\OEM\{reg_key}"
     );
     RegKey::predef(HKEY_CURRENT_USER).open_subkey(path).ok()?.get_value::<String, _>("OEMName").ok()
+}
+
+/// Windows names almost every generic pad "Microsoft PC-joystick driver"; say what it really is.
+pub(crate) fn friendly(name: String, vid: u16, pid: u16) -> String {
+    if name.to_lowercase().contains("pc-joystick driver") || name.trim().is_empty() {
+        if vid == 0x045E && pid == 0x028E {
+            "Xbox 360 pad (virtual, sent by Hilt mapper)".to_string()
+        } else {
+            format!("Generic USB controller ({vid:04X}:{pid:04X})")
+        }
+    } else {
+        name
+    }
 }
 
 #[cfg(windows)]
@@ -76,8 +89,10 @@ pub(crate) fn read_pads() -> Vec<Pad> {
             let pname = caps.szPname;
             let reg = wide(&reg_key);
             let name = oem_name(&reg).filter(|n| !n.trim().is_empty()).unwrap_or_else(|| wide(&pname));
+            let (vid, pid) = (caps.wMid, caps.wPid);
+            let name = friendly(name, vid, pid);
             let lower = name.to_lowercase();
-            pads.push(Pad { id, xbox: lower.contains("xbox") || lower.contains("xinput"), name });
+            pads.push(Pad { id, xbox: vid == 0x045E || lower.contains("xbox") || lower.contains("xinput"), name });
         }
     }
     pads
@@ -164,11 +179,11 @@ pub fn controllers_open_engine() -> Result<(), String> {
             engine_dir().display()
         ));
     }
-    std::process::Command::new(&exe)
-        .current_dir(engine_dir())
-        .spawn()
-        .map(|_| ())
-        .map_err(|e| format!("Could not start x360ce: {e}"))
+    match std::process::Command::new(&exe).current_dir(engine_dir()).spawn() {
+        Ok(_) => Ok(()),
+        Err(e) if crate::app::needs_elevation(&e) => crate::app::run_as_admin(&exe, &engine_dir(), false).map(|_| ()),
+        Err(e) => Err(format!("Could not start x360ce: {e}")),
+    }
 }
 
 /// True when Hilt was started with --big-picture (the Big Picture shortcut).

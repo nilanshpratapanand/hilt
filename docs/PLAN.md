@@ -1,5 +1,7 @@
 # Hilt — mod manager plan
 
+For the 3 December 2026 working-tree assessment, see the [implementation audit workbook](Hilt-implementation-audit.xlsx). It maps the master phases and roadmap milestones to source evidence, open work and test results.
+
 Working name: **Hilt**. A Windows mod manager with Wand's layout and feel, built first for
 Onimusha: Way of the Sword and designed to add more RE Engine games later.
 

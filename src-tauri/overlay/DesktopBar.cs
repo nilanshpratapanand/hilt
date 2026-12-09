@@ -110,6 +110,9 @@ internal sealed class DesktopBar : Form
         island = Mix(BackColor, Color.Black, .55);
         islandRim = Mix(island, Ink, .2);
         islandHot = Mix(island, Ink, .16);
+        scr = screen.Bounds;
+        handle = new EdgeHandle(host.Pref.DesktopPosition, Bounds, screen.Bounds, scale, BackColor, Ink, host.ToggleCollapsed);
+        Disposed += delegate { handle.Dispose(); };
         viz.Tick += delegate { VizTick(); };
         menu.ShowImageMargin = false;
         Ui.StyleMenu(menu);
@@ -134,10 +137,62 @@ internal sealed class DesktopBar : Form
         };
         pulse.Start();
     }
+    EdgeHandle handle;
+    bool handleShown, handleHidden;
+    Rectangle scr;
+    // Keeps the arrow tab in step with the bar. 'hidden' = the bar is tucked away; 'tab' = whether the arrow shows at all.
+    internal void SyncHandle(bool desktop, bool hidden, bool tab)
+    {
+        if (handle == null || handle.IsDisposed) return;
+        if (!desktop || !tab)
+        {
+            if (handleShown) { handle.Hide(); handleShown = false; }
+            return;
+        }
+        if (!handleShown || handleHidden != hidden)
+        {
+            handleHidden = hidden;
+            handle.Place(hidden);
+        }
+        if (!handleShown) { handle.Show(); handleShown = true; }
+    }
+    // Pointer zone that keeps the bar out (shown: the bar and its arrow) or brings it back (hidden: a thin strip on the screen edge).
+    internal bool InZone(Point pt, bool shown)
+    {
+        if (menu.Visible) return true;
+        int t = U(shown ? 16 : 3);
+        Rectangle strip;
+        switch (host.Pref.DesktopPosition)
+        {
+        case "bottom": strip = new Rectangle(Bounds.Left, scr.Bottom - t, Bounds.Width, t); break;
+        case "left": strip = new Rectangle(scr.Left, Bounds.Top, t, Bounds.Height); break;
+        case "right": strip = new Rectangle(scr.Right - t, Bounds.Top, t, Bounds.Height); break;
+        default: strip = new Rectangle(Bounds.Left, scr.Top, Bounds.Width, t); break;
+        }
+        var zone = strip;
+        if (shown)
+        {
+            switch (host.Pref.DesktopPosition)
+            {
+            case "bottom": zone = Rectangle.Union(Bounds, new Rectangle(Bounds.Left, Bounds.Top - t, Bounds.Width, t)); break;
+            case "left": zone = Rectangle.Union(Bounds, new Rectangle(Bounds.Right, Bounds.Top, t, Bounds.Height)); break;
+            case "right": zone = Rectangle.Union(Bounds, new Rectangle(Bounds.Left - t, Bounds.Top, t, Bounds.Height)); break;
+            default: zone = Rectangle.Union(Bounds, new Rectangle(Bounds.Left, Bounds.Bottom, Bounds.Width, t)); break;
+            }
+            zone = Rectangle.Union(zone, strip);
+        }
+        if (handleShown) zone = Rectangle.Union(zone, Rectangle.Inflate(handle.Bounds, U(4), U(4)));
+        return zone.Contains(pt);
+    }
     bool reserved;
     void SyncReserve()
     {
-        if (!IsHandleCreated || vertical || host.Pref.FloatOverWindows || host.Pref.KeepWindowsTaskbar) return;
+        if (!IsHandleCreated) return;
+        if (vertical || host.Pref.FloatOverWindows || host.Pref.KeepWindowsTaskbar || host.AutoHide)
+        {
+            if (reserved) { TaskbarControl.Unreserve(Handle); reserved = false; }
+            return;
+        }
         if (Visible && !reserved)
             reserved = TaskbarControl.Reserve(Handle, host.Pref.DesktopPosition == "bottom", Bounds, Screen.FromControl(this).Bounds);
         else if (!Visible && reserved)
@@ -1239,9 +1294,9 @@ internal sealed class DesktopBar : Form
         // Narrow bar: label above, value below, and a thin level bar, so nothing has to be cut off.
         if (p.On("cpu")) rows.Add(r => DrawStack(g, r, "CPU", "CPU", st.Cpu < 0 ? "—" : st.Cpu + "%", T("cpu", Ink), st.Cpu));
         if (p.On("ram")) rows.Add(r => DrawStack(g, r, "RAM", "RAM", st.Ram < 0 ? "—" : st.Ram + "%", T("ram", Ink), st.Ram));
-        if (p.On("cpu-temp")) rows.Add(r => DrawStack(g, r, "CPUT", "CPU", st.CpuT >= 0 ? st.CpuT + "°" : "—", T("cpu-temp", Ink), -1));
+        if (p.On("cpu-temp")) rows.Add(r => DrawStack(g, r, "CPUT", "CPU°", st.CpuT >= 0 ? st.CpuT + "°" : "—", T("cpu-temp", Ink), -1));
         if (p.On("gpu") && st.Gpu >= 0) rows.Add(r => DrawStack(g, r, "GPUU", "GPU", st.Gpu + "%", T("gpu", Ink), st.Gpu));
-        if (p.On("gpu-temp")) rows.Add(r => DrawStack(g, r, "GPU", "GPU", st.GpuT >= 0 ? st.GpuT + "°" : "—", T("gpu-temp", Ink), -1));
+        if (p.On("gpu-temp")) rows.Add(r => DrawStack(g, r, "GPU", "GPU°", st.GpuT >= 0 ? st.GpuT + "°" : "—", T("gpu-temp", Ink), -1));
         if (p.On("weather"))
         {
             var weather = System.Text.RegularExpressions.Regex.Match(host.Providers.WeatherText ?? "", @"-?\d+\s*°\s*[CF]?");
@@ -1610,6 +1665,11 @@ internal sealed class DesktopBar : Form
                 Item("Appearance and widgets", () => host.Action(4));
                 Item("System stats", () => host.Action(2));
                 Item("Scripts", () => host.Action(3));
+                Item("Hide bar", host.ToggleCollapsed);
+                Item("Auto-hide bar", host.ToggleAutoHide);
+                ((ToolStripMenuItem)menu.Items[menu.Items.Count - 1]).Checked = host.AutoHide;
+                Item("Hide arrow", host.ToggleHideArrow);
+                ((ToolStripMenuItem)menu.Items[menu.Items.Count - 1]).Checked = host.HideArrow;
                 Item("Hide overlay", host.ToggleVisibility);
                 Popup(e.Location);
             }

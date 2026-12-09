@@ -23,6 +23,7 @@ const scrollSubs = new Set<(dy: number) => void>();
 const countSubs = new Set<(n: number) => void>();
 const down = new Map<PadAction, { since: number; last: number }>();
 let started = false;
+let holds = 0;
 let count = 0;
 let lastActive = 0;
 
@@ -43,6 +44,19 @@ export function onPadCount(cb: (n: number) => void): () => void {
 }
 export function padCount(): number {
   return count;
+}
+/**
+ * While held, the app ignores the controller (no focus moves, no sounds, no clicks). The mapper page holds it so you can test
+ * your buttons without driving Hilt. Call the returned function to release.
+ */
+export function holdPadInput(): () => void {
+  holds++;
+  let done = false;
+  return () => {
+    if (done) return;
+    done = true;
+    holds = Math.max(0, holds - 1);
+  };
 }
 /** Milliseconds since a pad last did anything. */
 export function padIdleFor(): number {
@@ -65,7 +79,7 @@ export function startPadInput() {
       countSubs.forEach((f) => f(n));
     }
     // Nothing is delivered while Hilt is in the background, so a game on top never moves Hilt's focus.
-    if (!document.hasFocus()) {
+    if (!document.hasFocus() || holds > 0) {
       down.clear();
       return;
     }

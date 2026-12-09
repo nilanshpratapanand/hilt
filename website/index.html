@@ -1,8 +1,43 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'"><title>Hilt — Windows mod manager</title><link rel="stylesheet" href="site.css"></head>
-<body><a class="skip" href="#main">Skip to content</a><header><a class="brand" href="#main" aria-label="Hilt home">⚔ hilt</a><nav aria-label="Main"><a href="#workbench">Workbench</a><a href="#plans">Plans</a><a href="#help">FAQ</a></nav></header>
-<main id="main"><section class="hero"><div><small>MOD MANAGER / WINDOWS</small><h1>Your mods.<br><em>Your rules.</em></h1><p>Try a new look, spot a file conflict, or put a game back the way you had it. Hilt keeps your mods together on your PC.</p><a class="button" href="#workbench">Try the workbench</a></div>
-<img class="hilt-logo" src="hilt.svg" alt="Hilt" width="680" height="450"></section>
-<section id="workbench"><small>INSIDE THE APP</small><h2>The mod workbench</h2><div class="bench"><div><h3>Test a loadout</h3><p>Toggle the sample mods to preview a setup. These switches run entirely on this page.</p></div><fieldset><legend>Sample loadout</legend><label>Midnight palette<input type="checkbox" checked><span></span></label><label>Minimal HUD<input type="checkbox"><span></span></label><label>Classic title screen<input type="checkbox"><span></span></label></fieldset></div></section>
-<section id="plans"><small>PLANS</small><h2>Start on your PC.</h2><div class="plans"><article><h3>Local</h3><strong>Free</strong><p>For managing mods on one Windows PC.</p><ul><li>Import archives and folders</li><li>Enable and disable mods</li><li>See conflicting files and restore replacements</li></ul></article><article><small>PROPOSED PLAN</small><h3>Hilt Plus</h3><strong>₹149 <i>/ month</i></strong><p>For rebuilding your setup across PCs.</p><ul><li>Planned cloud loadout history</li><li>Planned restore of mod lists and preferences</li></ul><p>Subscriptions will open after the restore beta.</p></article></div></section>
-<section id="help"><small>SUPPORT</small><h2>Before you start</h2><details><summary>What does Hilt restore?</summary><p>When you disable a mod, Hilt puts back files it backed up during installation. Keep a separate backup of your game saves.</p></details><details><summary>Do I need an account?</summary><p>Local mod management works without an account. The planned Plus service would use sign-in to keep your cloud loadouts private.</p></details><details><summary>Where can I get the Windows build?</summary><p>Hilt is in development. The public installer will appear here after release testing.</p></details></section></main><footer>Hilt · Windows mod manager <a href="#main">Back to top</a></footer></body></html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="description" content="Hilt is a Windows game library and mod manager. Turn mods on and off, see file conflicts and put replaced files back.">
+<meta name="theme-color" content="#0e0f11">
+<title>Hilt · Game library and mod manager for Windows</title><link rel="icon" href="hilt.svg"><link rel="stylesheet" href="site.css"></head>
+<body><a class="skip" href="#main">Skip to content</a>
+<header class="wrap"><a class="brand" href="/"><i aria-hidden="true"></i>hilt</a><nav aria-label="Main"><a href="#mods">Mods</a><a href="#library">Library</a><a href="#safety">Your files</a><a href="#help">Questions</a></nav></header>
+<main id="main">
+<section class="hero wrap"><p class="tag">For Windows · in development</p>
+<h1>Try the mod.<br><span>Keep your game.</span></h1>
+<p class="lead">Hilt keeps your games and mods in one place. Switch a mod off and the files it replaced go back where they were.</p>
+<p class="actions"><a class="button" href="#mods">Try the switches</a><a class="button quiet" href="#help">When can I get it?</a></p></section>
+
+<section class="wrap stage" id="mods" aria-labelledby="m-title">
+<h2 id="m-title" class="sr">Mod switch demo</h2>
+<div class="window"><div class="bar" aria-hidden="true"><span class="brand small"><i></i>hilt</span><span class="dots">— ▢ ✕</span></div>
+<div class="body"><aside aria-hidden="true"><span class="sel">Mods</span><span>Cheats</span><span>Game folder</span><span class="gap">Library</span><span>Add game</span></aside>
+<div class="pane"><div class="title"><span class="cover" aria-hidden="true">SG</span><div><h3>Sample Game</h3><small>Flip a switch. This is a demo, nothing is installed.</small></div></div>
+<div class="row"><label for="m0"><b>Midnight palette</b><small>Textures · 2 files</small></label><span class="state"><span class="on">Files in game</span><span class="off">Originals restored</span></span><input type="checkbox" class="sw" id="m0" checked></div><div class="row"><label for="m1"><b>Minimal HUD</b><small>Interface · 1 file</small></label><span class="state"><span class="on">Files in game</span><span class="off">Originals restored</span></span><input type="checkbox" class="sw" id="m1" checked></div><div class="row"><label for="m2"><b>Classic title screen</b><small>Menus · 3 files</small></label><span class="state"><span class="on">Files in game</span><span class="off">Originals restored</span></span><input type="checkbox" class="sw" id="m2"></div></div></div></div></section>
+
+<section class="wrap steps" aria-labelledby="s"><h2 id="s">One switch per mod</h2>
+<ol><li><b>Add it</b><p>Pick a .zip, .7z or folder, or drag it onto the window.</p></li>
+<li><b>Turn it on</b><p>Hilt copies the mod's files into the game and records each one.</p></li>
+<li><b>Turn it off</b><p>Those files come out, and whatever they replaced is put back.</p></li></ol></section>
+
+<section class="wrap" id="library" aria-labelledby="l"><h2 id="l">Built around your library</h2><div class="bento">
+<article class="wide"><h3>Finds your games</h3><p>Hilt looks for installed games. You can also pick a game's .exe yourself.</p><ul class="chips"><li>Steam</li><li>Epic</li><li>GOG</li><li>Ubisoft</li><li>Your own .exe</li></ul></article>
+<article><h3>Shows conflicts</h3><p>Two mods touching the same file? Hilt warns you, and you decide.</p></article>
+<article><h3>Mouse, keys or pad</h3><p>Browse your library with a controller. <kbd>F11</kbd> goes full screen.</p></article>
+<article class="wide"><h3>Knows RE Engine folders</h3><p>REFramework plugins and scripts, PAK mods and loose natives files go where those games expect them.</p></article></div></section>
+
+<section class="wrap split" id="safety" aria-labelledby="f"><div><h2 id="f">Your files stay yours</h2><p>The mod library, install records and backups live on your PC, in your own user folder.</p></div>
+<div class="path"><code>%APPDATA%\Hilt</code><p>One folder per game: your mods, a record of installed files, and backups of replaced ones.</p><p class="note">These backups are not save-game backups. Keep a separate copy of your saves.</p></div></section>
+
+<section class="wrap faq" id="help" aria-labelledby="h"><h2 id="h">Questions</h2>
+<details><summary>Can I download it now?</summary><p>Not yet. The Windows installer will be posted here after release testing.</p></details>
+<details><summary>What does it cost?</summary><p>Pricing has not been announced, and nothing is on sale on this site.</p></details>
+<details><summary>Does it work with Vortex?</summary><p>Hilt warns you when a file belongs to Vortex, so you know before changing it.</p></details>
+<details><summary>Does turning a mod off protect my saves?</summary><p>No. It restores files the mod replaced. Back up your saves separately.</p></details>
+<details><summary>Can I use mods online?</summary><p>Check the game's rules first. Many online games ban modified files.</p></details></section>
+</main>
+<footer class="wrap"><span>Hilt</span><a href="privacy.html">Privacy</a></footer></body></html>

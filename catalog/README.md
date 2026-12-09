@@ -1,5 +1,7 @@
 # Cheat catalog
 
+**3 December 2026 inventory.** Game-specific manifests exist for Hollow Knight, Onimusha, Resident Evil 4 and Sekiro. The engine descriptors cover RE Engine, Unity/BepInEx, memory-backed assists and RPG Maker. A manifest selects its runtime payload. Hollow Knight uses a packaged plugin. Engine fallback packs are present for RE Engine and RPG Maker. Per-entry status records are in the [audit workbook](../docs/Hilt-implementation-audit.xlsx).
+
 Data that tells Hilt which games it has cheats for and how to run them. Hilt embeds this folder
 at build time, so adding a game here needs no Rust or UI code.
 
@@ -9,7 +11,7 @@ engines/<engine-id>/pack/         cheats every game on that engine gets when it 
                                   its own: pack.toml (name, script, install_as), cheats.toml, script
 games/<game-id>/game.toml         name, exe names, engine, anti-cheat, script
 games/<game-id>/cheats.toml       the cheat list shown in Hilt
-games/<game-id>/cheats.lua        the script that applies them in game
+games/<game-id>/<payload>         the script or packaged plugin selected by game.toml
 ```
 
 ## Values in cheats.ini
@@ -28,7 +30,7 @@ that goes up by one per press (the script acts once each time it changes).
 | `args` | Numbers and sliders only: `{ min, max, step, default, unit }`. Hilt clamps and snaps every value to these |
 | `hotkey` | F1-F12, unique per game, and in the script as `key = "<hotkey>"`. Required for toggles and buttons. For numbers and sliders it's optional: the key steps up, Shift + key steps down |
 | `status` | `verified` (checked in game, see `notes`) or `untested` |
-| `tested_builds` | Game build fingerprints it was verified on (empty until A6 lands) |
+| `tested_builds` | Game build fingerprints recorded for that entry, when supplied |
 | `readout` | Optional live value from the status file: `gauge`, `counter` or `number` |
 
 Hilt checks all of this when it starts (and in `cargo test`), so a broken entry fails the build's

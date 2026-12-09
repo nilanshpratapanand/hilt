@@ -302,9 +302,11 @@ pub fn page_files(page: &Url, anchors: &[(String, String)]) -> Option<PageFiles>
     Some(PageFiles { page: page.to_string(), sets, extras })
 }
 
+#[cfg(test)]
 static ENTITY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"&(#[0-9]+|#[xX][0-9a-fA-F]+|[a-zA-Z]+);").unwrap());
 
 /// Undo the HTML escapes WordPress puts in link text (FitGirl's `&#8211;` dashes, `&amp;`).
+#[cfg(test)]
 fn unescape(s: &str) -> String {
     ENTITY
         .replace_all(s, |c: &regex::Captures| {
@@ -323,6 +325,7 @@ fn unescape(s: &str) -> String {
 
 /// The page's links as [href, text] pairs, the same shape the Hilt window's page scan sends,
 /// read from fetched HTML so a release page can be listed without opening it.
+#[cfg(test)]
 pub fn anchors(html: &str) -> Vec<(String, String)> {
     ANCHOR
         .captures_iter(html)

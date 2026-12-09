@@ -19,6 +19,87 @@ internal sealed class OverlayHost : Form
     readonly Process parent;
     readonly int ownPid = System.Diagnostics.Process.GetCurrentProcess().Id;
     long nextConfig, nextSample, revealUntil;
+    internal bool Collapsed, AutoHide, HideArrow;
+    bool peek, lastDesktop, lastZone;
+    long peekUntil;
+    readonly Timer fast = new Timer { Interval = 120 };
+    // Hidden = the bar is tucked away: collapsed by hand, or auto-hide with the pointer away from the screen edge.
+    internal bool Hidden { get { return Collapsed || (AutoHide && !peek); } }
+    string StatePath { get { return Path.Combine(Root, "bar-state.txt"); } }
+    void LoadBarState()
+    {
+        try
+        {
+            foreach (var line in File.ReadAllLines(StatePath))
+            {
+                var kv = line.Split('=');
+                if (kv.Length != 2) continue;
+                bool on = kv[1].Trim() == "1";
+                if (kv[0].Trim() == "autohide") AutoHide = on;
+                else if (kv[0].Trim() == "hidearrow") HideArrow = on;
+            }
+        }
+        catch { }
+    }
+    void SaveBarState()
+    {
+        try { File.WriteAllText(StatePath, "autohide=" + (AutoHide ? 1 : 0) + "\r\nhidearrow=" + (HideArrow ? 1 : 0) + "\r\n"); }
+        catch { }
+    }
+    internal void ToggleAutoHide()
+    {
+        AutoHide = !AutoHide;
+        peek = false;
+        SaveBarState();
+        BeginInvoke((Action)(() => { BuildBars(); Tick(); }));
+    }
+    internal void ToggleHideArrow()
+    {
+        HideArrow = !HideArrow;
+        SaveBarState();
+        BeginInvoke((Action)(() => ApplyVisibility(lastDesktop)));
+    }
+    // Shows or hides every bar and its arrow tab for the current state.
+    void ApplyVisibility(bool desktop)
+    {
+        var pt = Cursor.Position;
+        bool hidden = Hidden;
+        foreach (var b in bars)
+        {
+            bool showBar = desktop && !hidden;
+            if (showBar && !b.Visible)
+                b.Show();
+            else if (!showBar && b.Visible)
+                b.Hide();
+            // The arrow goes with the bar when it auto-hides, and with HideArrow it only appears while the pointer is near.
+            bool tab = desktop;
+            if (AutoHide && !Collapsed && hidden) tab = false;
+            if (HideArrow && tab) tab = b.InZone(pt, !hidden);
+            b.SyncHandle(desktop, hidden, tab);
+        }
+    }
+    void FastTick()
+    {
+        if (!lastDesktop || !(AutoHide || HideArrow)) return;
+        var pt = Cursor.Position;
+        bool hidden = Hidden, zone = false;
+        foreach (var b in bars)
+            if (b.InZone(pt, !hidden)) zone = true;
+        long now = clock.ElapsedMilliseconds;
+        bool changed = zone != lastZone;
+        lastZone = zone;
+        if (zone)
+        {
+            peekUntil = now + 700;
+            if (!peek) { peek = true; changed = true; }
+        }
+        else if (peek && now >= peekUntil)
+        {
+            peek = false;
+            changed = true;
+        }
+        if (changed) ApplyVisibility(lastDesktop);
+    }
 
     internal Telemetry.Stats Stats;
     internal string FocusTitle = "Hilt", FocusProcess = "Hilt";
@@ -87,6 +168,7 @@ internal sealed class OverlayHost : Form
         Telemetry.FontPath = Path.Combine(root, "GeistMono-Medium.ttf");
         Telemetry.LoadConfig(true);
         Pref = Preferences.Read(root);
+        LoadBarState();
         Text = "Hilt desktop controller";
         ShowInTaskbar = false;
         var handle = Handle;
@@ -119,6 +201,8 @@ internal sealed class OverlayHost : Form
             Tick();
         };
         timer.Start();
+        fast.Tick += delegate { FastTick(); };
+        fast.Start();
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged += DisplayChanged;
     }
     void DisplayChanged(object sender, EventArgs e)
@@ -132,11 +216,9 @@ internal sealed class OverlayHost : Form
             b.Dispose();
         bars.Clear();
         foreach (var screen in Screen.AllScreens)
-        {
-            var b = new DesktopBar(this, screen);
-            bars.Add(b);
-            if ((OverlayFlags() & 1) == 0 && clock.ElapsedMilliseconds >= revealUntil) b.Show();
-        }
+            bars.Add(new DesktopBar(this, screen));
+        lastDesktop = (OverlayFlags() & 1) == 0 && clock.ElapsedMilliseconds >= revealUntil;
+        ApplyVisibility(lastDesktop);
     }
     [DllImport("user32.dll")]
     static extern IntPtr SendMessage(IntPtr window, int message, IntPtr w, IntPtr l);
@@ -147,6 +229,11 @@ internal sealed class OverlayHost : Form
     internal void ToggleVisibility()
     {
         SendMessage(FindWindow("HiltOverlayController", null), 0x8007, IntPtr.Zero, IntPtr.Zero);
+    }
+    internal void ToggleCollapsed()
+    {
+        Collapsed = !Collapsed;
+        Tick();
     }
     internal void RefreshBars()
     {
@@ -171,13 +258,8 @@ internal sealed class OverlayHost : Form
         int flags = OverlayFlags();
         restoreIcon.Visible = (flags & 4) != 0;
         bool desktop = now >= revealUntil && (flags & 1) == 0;
-        foreach (var b in bars)
-        {
-            if (desktop && !b.Visible)
-                b.Show();
-            else if (!desktop && b.Visible)
-                b.Hide();
-        }
+        lastDesktop = desktop;
+        ApplyVisibility(desktop);
         if (desktop) Providers.RefreshMedia();
         if (now >= nextSample)
         {
@@ -309,6 +391,7 @@ internal sealed class OverlayHost : Form
             Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= DisplayChanged;
             restoreIcon.Dispose();
             timer.Dispose();
+            fast.Dispose();
             AutoTile.Stop();
             Telemetry.Release();
             Providers.Dispose();

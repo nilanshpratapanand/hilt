@@ -1,6 +1,3 @@
-// Controller navigation for the normal (desktop) Hilt window: the d-pad or left stick moves focus between
-// buttons, A presses, B goes back or closes the open popup, LB/RB switch tabs, Y jumps to search, Start opens
-// Big Picture, and the right stick scrolls. Big Picture has its own screen logic and takes over while open.
 import { onPad, onPadCount, onPadScroll, startPadInput, type PadAction } from './padinput';
 import { play, soundFor } from './sfx';
 import { isTextField, openKeyboard, padKeysHandle } from './padkeys';
@@ -186,9 +183,8 @@ function scroller(from: Element | null): HTMLElement {
   return main && main.scrollHeight > main.clientHeight ? main : (document.scrollingElement as HTMLElement);
 }
 
-function onAction(a: PadAction) {
+function onAction(a: PadAction, toggleFullscreen: () => void) {
   if (padKeysHandle(a)) return; // the on-screen keyboard owns the pad while open
-  if (document.querySelector('.bp')) return; // Big Picture has its own handling
   if (a === 'up' || a === 'down' || a === 'left' || a === 'right') {
     const el = current();
     if (el && adjust(el, a)) return;
@@ -213,21 +209,33 @@ function onAction(a: PadAction) {
       openKeyboard(s);
     }
   } else if (a === 'start') {
-    document.querySelector<HTMLElement>('[data-action="bigpicture"]')?.click();
+    toggleFullscreen();
   }
 }
 
-export function initPadNav(toast: Toast) {
+export function initPadNav(toast: Toast, toggleFullscreen: () => void) {
+  window.addEventListener('keydown', e => {
+    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || isTextField(document.activeElement)) return;
+    if (!document.querySelector('.page.library, .page.game') || scope() !== document.body) return;
+    if (e.key === 'Escape' || e.key === 'Backspace') {
+      e.preventDefault();
+      back();
+      return;
+    }
+    const directions: Record<string, Dir> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
+    const direction = directions[e.key];
+    if (direction) {
+      e.preventDefault();
+      move(direction);
+    }
+  });
   startPadInput();
-  onPad(onAction);
-  // Plug in or lose a pad: say so in the normal window (Big Picture has its own message).
+  onPad(a => onAction(a, toggleFullscreen));
   onPadCount((n) => {
-    if (document.querySelector('.bp')) return;
-    if (n > 0) toast('Controller connected. Press Start for Big Picture.');
+    if (n > 0) toast('Controller connected. Press Start for full-screen Library.');
     else toast('Controller disconnected.', 'warn');
   });
   onPadScroll((dy) => {
-    if (document.querySelector('.bp')) return;
     scroller(document.activeElement).scrollBy({ top: dy });
   });
   // Back to normal mouse use: hide the controller focus ring.

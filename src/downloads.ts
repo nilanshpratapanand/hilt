@@ -89,15 +89,6 @@ let installMode: 'guided' | 'silent' = localStorage.getItem('hilt.dl.install') =
 let pasted = '';
 let addMsg = '';
 let failedSources: [string, string][] = [];
-type DirectorySource = { title: string; url: string; status: string[] };
-let directory: DirectorySource[] = [];
-let directoryOpen = false;
-function alternateSources(url: string) {
-  if (!url.startsWith('https://hydralinks.cloud/sources/')) return [];
-  const slug = url.split('/').pop()?.replace(/\.json$/, '').replace(/[^a-z0-9]/gi, '').toLowerCase();
-  if (!slug) return [];
-  return directory.filter(s => s.url !== url && s.title.toLowerCase().replace(/[^a-z0-9]/g, '').includes(slug));
-}
 let notify: (msg: string, kind?: 'ok' | 'error') => void = () => {};
 let changed: () => Promise<void> = async () => {};
 
@@ -168,20 +159,15 @@ function folderButton() {
 
 function pasteBox(compact = false) {
   return `<form id="dl-add" class="dl-add ${compact ? 'compact' : ''}">
-    <textarea id="dl-paste" rows="${compact ? 2 : 4}" spellcheck="false" placeholder="Paste a publisher website or feed URL, one per line&#10;https://example.com/source.json">${esc(pasted)}</textarea>
+    <textarea id="dl-paste" rows="${compact ? 2 : 4}" spellcheck="false" placeholder="Paste a source feed URL, one per line&#10;https://example.com/source.json">${esc(pasted)}</textarea>
     <div class="dl-add-row">
       <button type="submit" class="pill primary" ${busy.has('add') ? 'disabled' : ''}>${busy.has('add') ? icon('spinner', 16, 'spin') + 'Adding…' : icon('plus', 16) + 'Add sources'}</button>
-      <button type="button" class="pill ghost" data-dl="directory">Hydra directory</button>
       <button type="button" class="pill ghost" data-dl="import-json">Import JSON</button>
       <span class="dl-add-msg" role="status">${esc(addMsg)}</span>
     </div>
     ${failedSources.map(([url, cause]) => `<div class="dl-source"><div class="dl-source-text"><strong>${esc(url)}</strong><span>${esc(cause)}</span></div>
       ${url.startsWith('https://') ? `<button type="button" class="pill ghost sm" data-dl="verify-source" data-url="${esc(url)}">Import in browser</button>` : ''}
-      ${/^https?:\/\//i.test(url) ? `<button type="button" class="pill ghost sm" data-dl="open-link" data-url="${esc(url)}">Open original</button>` : ''}</div>
-      ${alternateSources(url).map(s => `<div class="dl-source"><div class="dl-source-text"><strong>${esc(s.title)}</strong><span>${esc(s.url)} · ${esc(s.status.join(', '))}</span></div>
-        <button type="button" class="pill ghost sm" data-dl="alternate" data-url="${esc(s.url)}">Add alternative</button></div>`).join('')}`).join('')}
-    ${directoryOpen ? `<select id="dl-directory-choice" aria-label="Hydra Library source"><option value="">Choose a Hydra Library source</option>${directory.map(s => `<option value="${esc(s.url)}">${esc(s.title)} · ${esc(s.status.join(', '))}</option>`).join('')}</select>
-      <button type="button" class="pill ghost sm" data-dl="directory-add">Add selected source</button>` : ''}
+      ${/^https?:\/\//i.test(url) ? `<button type="button" class="pill ghost sm" data-dl="open-link" data-url="${esc(url)}">Open original</button>` : ''}</div>`).join('')}
   </form>`;
 }
 
@@ -202,19 +188,17 @@ function mirrorPanel(i: number) {
   return `<section class="dl-choices" aria-label="Choose a download">
     ${options.map((m, k) => {
       const p = measured && typeof measured !== 'string' ? measured.probes[k] : undefined;
-      const issue = manualErrors.get(m) ?? (isReleasePage(m) ? undefined : p?.error);
+      const issue = manualErrors.get(m) ?? p?.error;
       const verify = issue && (m.host === 'DataNodes' || m.host.startsWith('FuckingFast'));
       const pending = busy.has('manual-' + i + '-' + k);
       return `<article class="dl-choice"><div><strong>${esc(m.provider)}</strong><span class="dl-choice-host">${kindIcon(m.kind)}${esc(m.host)}</span>
         <small>${esc(m.release)}${m.size ? ` · ${esc(m.size)}` : ''}${m.uris.length > 1 ? ` · ${m.uris.length} parts` : ''}</small>
-        ${issue ? `<small class="dl-err">${esc(issue)}</small>` : isReleasePage(m) ? '<small>Download all reads the page and fetches every part from FuckingFast, one after another.</small>' : ''}</div>
+        ${issue ? `<small class="dl-err">${esc(issue)}</small>` : ''}</div>
         ${p?.speed ? `<span>${bytes(p.speed)}/s</span>` : ''}
         <span class="dl-hit-actions">${(issue || m.kind === 'unsupported') && m.kind !== 'torrent' ? `<button class="pill ghost sm" data-dl="catch-mirror" data-index="${i}" data-option="${k}" title="Opens the host page in Hilt. Click its download button and Hilt takes the file.">${icon('external', 14)}Open page</button>` : ''}
-        ${isReleasePage(m) ? `<button class="pill primary sm" data-dl="page-auto" data-index="${i}" data-option="${k}" ${pending ? 'disabled' : ''}
-          title="Reads the page and downloads every part, one after another.">${pending ? 'Reading page…' : 'Download all'}</button>` : ''}
         ${m.kind === 'unsupported' ? '' : `<button class="pill ghost sm" data-dl="${verify ? 'verify-mirror' : 'manual'}" data-index="${i}" data-option="${k}"
           ${pending || (engine === 'idm' && m.kind === 'torrent') ? 'disabled' : ''}>
-          ${pending ? 'Checking…' : verify ? 'Verify in Hilt' : 'Download'}</button>`}</span></article>`;
+          ${pending ? 'Checking…' : verify ? 'Verify in Hilt' : m.uris.length > 1 ? 'Download all' : 'Download'}</button>`}</span></article>`;
     }).join('')}
   </section>`;
 }
@@ -320,7 +304,7 @@ function shelf() {
     <button class="pill ghost" data-dl="mirrors" data-index="${i}" aria-expanded="${open_ === i}">${icon('gauge',16)}Choose source</button></div>
     <div role="status" class="dl-meta">${esc(fetchMessages.get(game.title) ?? '')}</div></div></section>
     ${open_ === i ? mirrorPanel(i) : ''}
-    <div class="dl-shelf-tools"><div><button data-dl="sort" data-sort="featured" aria-pressed="${!recent}">Featured</button><button data-dl="sort" data-sort="recent" aria-pressed="${recent}">Recently added</button></div>
+    <div class="dl-shelf-tools"><div><button data-dl="sort" data-sort="alphabetical" aria-pressed="${!recent}">A–Z</button><button data-dl="sort" data-sort="recent" aria-pressed="${recent}">Recently added</button></div>
     <button data-dl="surprise">${icon('zap',14)} Surprise me</button></div>
     <div class="dl-card-grid">${hits.map((h,k) => `<button class="dl-game-card" data-dl="spotlight" data-index="${k}" aria-pressed="${k === i}">
     ${gameImage(h,false)}<span class="dl-card-copy"><strong>${esc(h.title)}</strong><span class="dl-card-size">${esc(cardDownloadSize(h))}</span><span class="dl-provider-tags">${tags(h)}</span></span></button>`).join('')}</div>
@@ -368,35 +352,6 @@ async function queuePage(k: number, title?: string) {
   await enqueue(name, { host: hostOf(files[0].urls[0]), kind: 'direct', speed: null, size: null, error: null, files });
   notify(`Downloading ${name}: ${files.length} file${files.length > 1 ? 's' : ''}.`);
   pageFiles = null;
-}
-
-// FitGirl posts list every part as a plain link, so Hilt can read them without a window.
-// AnkerGames pages hide the file behind a button and countdown: those stay on Open page.
-const isReleasePage = (m: Mirror) => m.kind === 'unsupported' && m.uris.some(u => /^https?:\/\/(?:www\.)?fitgirl-repacks\.site\//i.test(u));
-const OPTIONAL_SET = /^fg-(?:optional|selective)/i;
-
-/** Read a release page (FitGirl's post) in the background and queue its main part set plus the
- * extra files that are on by default. Parts download one after another in a single job. */
-async function autoPage(m: Mirror, title: string) {
-  let f: PageFiles | null = null;
-  let last = '';
-  for (const u of m.uris.filter(u => /^https?:/i.test(u))) {
-    try {
-      f = await invoke<PageFiles | null>('read_page_files', { page: u });
-      if (f) break;
-    } catch (e) { last = error(e); }
-  }
-  if (!f) throw new Error(last || "The page doesn't list files Hilt can fetch. Use Open page.");
-  pageFiles = f;
-  pageExtras.clear();
-  for (const x of f.extras) if (extraOnByDefault(x.name)) pageExtras.add(x.name);
-  const k = f.sets.findIndex(s => !OPTIONAL_SET.test(s.base) || /selective-english/i.test(s.base));
-  const set = f.sets[k];
-  if (!set) throw new Error('No part set on the page. Pick files below.');
-  if (set.missing) throw new Error(set.missing);
-  const optional = f.sets.filter(s => s !== set).length + f.extras.length - pageExtras.size;
-  await queuePage(k, title);
-  if (optional > 0) notify(`Downloading ${title}: ${set.parts.length + pageExtras.size} files. Skipped ${optional} optional download${optional > 1 ? 's' : ''}.`);
 }
 
 function caughtTray() {
@@ -506,6 +461,7 @@ function jobRow(j: Job) {
     <div class="dl-job-top">
       <div class="dl-job-name"><strong>${esc(j.name)}</strong><span class="dl-state ${j.stage}">${stateLabel(j)}</span>${j.source ? `<span class="dl-from">${esc(j.source)}</span>` : ''}${j.engine === 'idm' ? '<span class="dl-from">IDM</span>' : ''}</div>
       <div class="dl-job-actions">${ctl}
+        ${['paused', 'failed', 'queued'].includes(j.stage) ? `<button class="pill ghost sm" data-dl="relocate" data-id="${esc(j.id)}">Change folder…</button>` : ''}
         ${j.stage === 'ready' ? `<button class="pill ghost sm" data-dl="link" data-id="${esc(j.id)}">Choose game .exe</button>` : ''}
         ${j.game ? `<button class="pill ghost sm" data-action="open-game" data-id="${esc(j.game)}">Open game</button>` : ''}
         ${act('folder', 'Open folder', 'folderOpen')}
@@ -537,7 +493,8 @@ function plain(detail: string): string {
   if (/dns|resolve|name not known/i.test(d)) return "Couldn't reach the server. Check your internet connection and retry.";
   if (/http status: 40[34]|404|not found/i.test(d)) return 'The file is no longer at this link. Try another mirror.';
   if (/http status: 5\d\d/i.test(d)) return 'The server is having problems right now. Retry in a few minutes.';
-  if (/no space|disk full/i.test(d)) return 'The drive is full. Free some space and retry.';
+  if (/^DISK_FULL: .*(needed|Nothing was changed)/i.test(d)) return d.replace(/^DISK_FULL: /i, '');
+  if (/no space|disk[ _]full|not enough space/i.test(d)) return 'This drive is full. Press Change folder to continue on a drive with more space; the parts already downloaded move with it.';
   return d;
 }
 
@@ -548,6 +505,7 @@ const quiet = new Map<string, number>(); // seconds with no data, per job
 function waiting(j: Job): string {
   const p = j.progress;
   if (j.stage !== 'downloading' || p.speed > 0) return '';
+  if (p.phase === 'merge') return '';
   if (p.total && p.done >= p.total) return 'Finishing…';
   const idle = quiet.get(j.id) ?? 0;
   if (j.detail && !isTorrent(j)) return j.detail;
@@ -619,7 +577,8 @@ function hero() {
   const left = p.speed && p.total > p.done ? (p.total - p.done) / p.speed : 0;
   const approx = p.estimated ? '~' : '';
   const unpack = j.stage === 'extracting' || j.stage === 'importing';
-  const title = stateLabel(j);
+  const joining = j.stage === 'downloading' && p.phase === 'merge';
+  const title = joining ? 'Joining parts' : stateLabel(j);
   const pause = ['queued', 'preparing', 'downloading'].includes(j.stage)
     ? `<button class="dl-hero-pause" data-dl="pause" data-id="${esc(j.id)}" title="Pause" aria-label="Pause">${icon('pause', 18)}</button>`
     : '';
@@ -636,7 +595,7 @@ function hero() {
         ${isTorrent(j) ? stat(p.seeders ? String(p.seeders) : '0', 'Seeders') : stat(p.connections ? String(p.connections) : '—', 'Connections')}
       </div>
       <div class="dl-hero-progress">
-        <div class="dl-hero-row"><span>${unpack ? `${p.phase === 'install' ? 'Installing' : 'Unpacking with HatchZip'}${p.total ? ` · ${approx}${pct.toFixed(0)}%` : ''}` : `${esc(j.source ?? 'Starting')} · ${pct.toFixed(0)}%`}</span><span>${p.total ? (p.estimated ? `${bytes(p.done)} written` : `${bytes(p.done)} / ${bytes(p.total)}`) : ''}</span></div>
+        <div class="dl-hero-row"><span>${unpack ? `${p.phase === 'install' ? 'Installing' : 'Unpacking with HatchZip'}${p.total ? ` · ${approx}${pct.toFixed(0)}%` : ''}` : `${joining ? 'Putting the file together' : esc(j.source ?? 'Starting')} · ${pct.toFixed(0)}%`}</span><span>${p.total ? (p.estimated ? `${bytes(p.done)} written` : `${bytes(p.done)} / ${bytes(p.total)}`) : ''}</span></div>
         <div class="dl-track big ${!p.total ? 'indef' : ''} ${waiting(j) ? 'stalled' : ''}"><i style="width:${pct}%"></i></div>
         <div class="dl-hero-row"><span>${left ? approx + hms(left) + ' remaining' : unpack ? (p.total ? 'Finishing up…' : 'Working…') : esc(waiting(j) || 'Starting…')}</span>${pause}</div>
       </div>
@@ -650,7 +609,7 @@ function updateHero() {
 }
 
 function queueView() {
-  return `<div id="dl-hero-slot">${hero()}</div><div id="dl-rows">${queueRows()}</div>`;
+  return `<div class="dl-find-bar">${folderButton()}</div><div id="dl-hero-slot">${hero()}</div><div id="dl-rows">${queueRows()}</div>`;
 }
 
 function page() {
@@ -832,12 +791,6 @@ async function addSources(text: string, paths?: string[]) {
     const r = paths ? await invoke<AddReport>('import_source_files', { paths }) : await invoke<AddReport>('add_download_sources', { text });
     await recoverBrowserSources(r);
     failedSources = r.failed;
-    if (!directory.length && r.failed.some(([url]) => url.startsWith('https://hydralinks.cloud/sources/'))) {
-      void invoke<DirectorySource[]>('source_directory_entries').then(items => {
-        directory = items;
-        if (document.querySelector('#dl-add')) mountDownloads();
-      }).catch(() => {});
-    }
     await loadSources();
     const n = r.added.reduce((t, s) => t + s.count, 0);
     addMsg = [
@@ -920,13 +873,6 @@ async function quick(i: number) {
     const r = await probe(i);
     if (!r) throw new Error(String(probes.get(i)));
     const k = pickFor(r);
-    const page = hits[i].mirrors.find(isReleasePage);
-    if (k === null && page) {
-      status('Reading the release page and checking archive parts…');
-      await autoPage(page, game.title);
-      status('Files added to the download queue.');
-      return;
-    }
     if (k === null) {
       open_ = i;
       throw new Error('No mirror could be queued. See the status for each source.');
@@ -1029,19 +975,8 @@ export function initDownloads(n: (msg: string, kind?: 'ok' | 'error') => void, l
           if (view === 'queue') await refreshDownloads();
           if (view === 'find' && sources.length && !hits.length) void search();
           return;
-        case 'directory':
-          if (!directoryOpen && !directory.length) directory = await invoke<DirectorySource[]>('source_directory_entries');
-          directoryOpen = !directoryOpen;
-          return mountDownloads();
-        case 'directory-add': {
-          const url = document.querySelector<HTMLSelectElement>('#dl-directory-choice')?.value;
-          if (url) await addSources(url);
-          return;
-        }
         case 'open-link':
           return void (await invoke('open_source_link', { url: btn.dataset.url }));
-        case 'alternate':
-          return addSources(btn.dataset.url!);
         case 'verify-source': {
           btn.setAttribute('disabled', '');
           try {
@@ -1128,21 +1063,6 @@ export function initDownloads(n: (msg: string, kind?: 'ok' | 'error') => void, l
           finally { busy.delete(key); redrawResults(); }
           return;
         }
-        case 'page-auto': {
-          const k = Number(btn.dataset.option);
-          const mirror = hits[i]?.mirrors[k];
-          if (!mirror) return;
-          const key = 'manual-' + i + '-' + k;
-          if (busy.has(key)) return;
-          busy.add(key);
-          redrawResults();
-          try {
-            await autoPage(mirror, hits[i].title);
-            open_ = null;
-          } catch (e) { manualErrors.set(mirror, error(e)); }
-          finally { busy.delete(key); redrawResults(); }
-          return;
-        }
         case 'link-now':
           return downloadLink();
         case 'catch-link':
@@ -1213,6 +1133,16 @@ export function initDownloads(n: (msg: string, kind?: 'ok' | 'error') => void, l
         case 'details':
           selectedId = selectedId === btn.dataset.id ? '' : (btn.dataset.id ?? '');
           return updateQueue();
+        case 'relocate': {
+          const to = await open({ directory: true, title: 'Continue this download in this folder' });
+          if (typeof to === 'string') {
+            notify('Moving the downloaded parts…');
+            await invoke('relocate_unfinished', { id: btn.dataset.id, destination: to });
+            await refreshDownloads();
+            notify('Moved. The download continues in the new folder.');
+          }
+          return;
+        }
         case 'move': {
           const to = await open({ directory: true, title: 'Move the installation here' });
           if (typeof to === 'string') {

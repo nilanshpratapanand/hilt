@@ -166,6 +166,27 @@ pub async fn cloud_saves_backup(app: AppHandle, st: State<'_, AppState>, id: Str
     .map_err(err)?
 }
 
+/// Pro: backup after a game closes. Only for games where the player has already picked what to save.
+#[tauri::command]
+pub async fn cloud_saves_auto_backup(app: AppHandle, st: State<'_, AppState>, id: String) -> Result<bool> {
+    crate::account::require_pro(&app)?;
+    if !crate::account::auto_backup_on(&app) {
+        return Ok(false);
+    }
+    let c = ctx(&app, &st, &id)?;
+    if is_running(&c.exe) {
+        return Ok(false);
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        match c.svc.backup(&c.info, &c.roots, now_ms(), "auto", None).map_err(err)? {
+            BackupOutcome::Created(_) => Ok(true),
+            BackupOutcome::Unchanged(_) => Ok(false),
+        }
+    })
+    .await
+    .map_err(err)?
+}
+
 #[derive(Serialize)]
 pub struct RestoreView {
     restored: usize,

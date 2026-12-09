@@ -1,0 +1,23 @@
+# One [[cheat]] block per cheat. Copy a block and change it.
+# Hotkeys: F1-F12, each used once per game.
+
+[[cheat]]
+id = "god_mode"               # also written as id = "god_mode" in your script
+name = "God Mode"
+category = "Player"
+control = "toggle"            # toggle, number, slider or button
+hotkey = "F1"
+help = "One short line the player sees."
+status = "untested"           # change to verified only after you played it
+notes = "How it works and, once verified, the game version you tested."
+
+[[cheat]]
+id = "move_speed"
+name = "Move Speed"
+category = "Player"
+control = "slider"
+args = { min = 1, max = 5, step = 0.5, default = 1, unit = "x" }
+hotkey = "F2"
+help = "Multiplies walking speed."
+status = "untested"
+notes = ""

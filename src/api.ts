@@ -194,6 +194,7 @@ export const api = {
   uninstallGame: (id: string) => invoke<string>('uninstall_game', { id }),
   gameView: (id: string) => invoke<GameView>('game_view', { id }),
   gameArt: (id: string) => invoke<Art>('game_art', { id }),
+  inspectArchives: (paths: string[]) => invoke<{ source: string; files: number; programs: string[] }[]>('inspect_archives', { paths }),
   importMods: (id: string, paths: string[]) => invoke<ImportOutcome[]>('import_mods', { id, paths }),
   setModOption: (id: string, modId: string, option: string) =>
     invoke<GameView>('set_mod_option', { id, modId, option }),
@@ -211,6 +212,7 @@ export const api = {
   frameworkRemove: (id: string) => invoke<GameView>('framework_remove', { id }),
   setRefOption: (id: string, key: string, value: boolean) =>
     invoke<GameView>('set_ref_option', { id, key, value }),
+  smoothCap: (id: string, fps?: number) => invoke<number>('smooth_cap', { id, fps: fps ?? null }),
   launchGame: (id: string) => invoke<void>('launch_game', { id }),
   saves: (id:string, action:'list'|'backup'|'restore', backup?:string) =>
     invoke<{name:string;when:string}[]>('game_saves',{id,action,backup:backup??null}),

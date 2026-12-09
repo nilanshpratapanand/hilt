@@ -52,9 +52,6 @@ pub struct Entry {
 const NOT_FILES: &[&str] = &["1337x.to", "1337x.st", "1337x.gd", "tapochek.net", "rutor.info", "rutor.is", "rutor.org",
     "pastefg.hermietkreeft.site", "paste.fitgirl-repacks.site", "privatebin.net"];
 
-/// Make a feed entry downloadable as Hilt sees it: drop links that never lead to a file, add the
-/// release page (opened in Hilt's window, which reads every direct link on it), and leave out a
-/// FitGirl release's magnets: its page has the direct links.
 fn tidy(mut e: Entry) -> Entry {
     let page = e.page.take().or_else(|| {
         let html = e.description_html.as_deref()?;
@@ -63,9 +60,8 @@ fn tidy(mut e: Entry) -> Entry {
     });
     e.description_html = None;
     let page = page.filter(|p| Url::parse(p).is_ok_and(|u| matches!(u.scheme(), "https" | "http") && u.host().is_some()));
-    let fitgirl = page.as_deref().is_some_and(|p| p.contains("fitgirl-repacks.site"));
     let keep = |u: &String| {
-        if u.starts_with("magnet:") { return !fitgirl; }
+        if u.starts_with("magnet:") { return true; }
         let host = Url::parse(u).ok().and_then(|u| u.host_str().map(str::to_ascii_lowercase)).unwrap_or_default();
         !NOT_FILES.iter().any(|h| host == *h || host.ends_with(&format!(".{h}")))
     };
@@ -322,18 +318,7 @@ pub async fn add_download_sources(app: tauri::AppHandle, text: String) -> Result
     if urls.is_empty() {
         return Err("Paste at least one source link (https://…/something.json).".into());
     }
-    let mut resolved = Vec::new();
-    let mut seen = HashSet::new();
-    let mut directory = None;
-    for url in urls {
-        let selected = if let Some(id) = browse::publisher_id(&url) {
-            if directory.is_none() { directory = Some(source_directory_entries().await?); }
-            directory.as_ref().and_then(|items| items.iter().find(|item| item.id == id))
-                .ok_or("This publisher is currently missing from Hydra Library.")?.url.clone()
-        } else { url };
-        if seen.insert(selected.clone()) { resolved.push(selected); }
-    }
-    tauri::async_runtime::spawn_blocking(move || add_many(&app.state::<Sources>(), resolved, false)).await.map_err(err)
+    tauri::async_runtime::spawn_blocking(move || add_many(&app.state::<Sources>(), urls, false)).await.map_err(err)
 }
 
 #[tauri::command]
@@ -391,8 +376,8 @@ pub fn words(s: &str) -> Vec<String> {
 pub fn mirrors_of(e: &Entry) -> Vec<Mirror> {
     let mut out: Vec<Mirror> = Vec::new();
     for u in e.uris.iter().filter(|u| !u.is_empty()) {
-        // A group already lists this as its first part.
-        if e.uri_groups.iter().any(|g| g.first() == Some(u) && g.len() > 1) {
+        // A single part is not an alternative to the complete archive.
+        if e.uri_groups.iter().any(|g| g.len() > 1 && g.contains(u)) {
             continue;
         }
         let (kind, host) = hosters::classify(u);
@@ -567,8 +552,8 @@ mod tests {
           {"title":"Other","uris":["magnet:?xt=urn:btih:keep"]}
         ]}"##;
         let (_, e) = parse(feed).unwrap();
-        assert_eq!(e[0].uris, ["https://fuckingfast.co/a#BLUD.part1.rar", "https://fitgirl-repacks.site/blud/"]);
-        assert_eq!(e[1].uris, ["https://fitgirl-repacks.site/only/"]);
+        assert_eq!(e[0].uris, ["magnet:?xt=urn:btih:abc", "https://fuckingfast.co/a#BLUD.part1.rar", "https://fitgirl-repacks.site/blud/"]);
+        assert_eq!(e[1].uris, ["magnet:?xt=urn:btih:def", "https://fitgirl-repacks.site/only/"]);
         assert_eq!(e[2].uris, ["https://datanodes.to/y6/P.zip", "https://ankergames.net/game/police-chief-simulator"]);
         // Magnets from other sources stay.
         assert_eq!(e[3].uris, ["magnet:?xt=urn:btih:keep"]);
@@ -602,7 +587,7 @@ mod tests {
     use super::*;
     const FEED: &str = r#"{"name":"Test feed","downloads":[
       {"title":"Hollow Knight v1.5","uris":["https://pixeldrain.com/u/abc","magnet:?xt=urn:btih:123"],"fileSize":"1.2 GB","uploadDate":"2026-01-02T00:00:00Z"},
-      {"title":"Hollow Knight Silksong","uris":["https://a.example/p1.rar"],"uriGroups":[["https://a.example/p1.rar","https://a.example/p2.rar"]],"fileSize":"7 GB","uploadDate":"2026-09-04"},
+      {"title":"Hollow Knight Silksong","uris":["https://a.example/p1.rar","https://a.example/p2.rar"],"uriGroups":[["https://a.example/p1.rar","https://a.example/p2.rar"]],"fileSize":"7 GB","uploadDate":"2026-09-04"},
       {"title":"Empty","uris":[]},
       {"title":"Celeste","uris":["https://gofile.io/d/x"]}]}"#;
 
@@ -615,7 +600,7 @@ mod tests {
         assert!(parse(b"<html>").is_err());
     }
     #[test]
-    fn groups_replace_their_first_part() {
+    fn groups_replace_their_individual_parts() {
         let (_, e) = parse(FEED.as_bytes()).unwrap();
         let m = mirrors_of(&e[1]);
         assert_eq!(m.len(), 1);
@@ -804,39 +789,6 @@ pub async fn import_source_in_browser(app: tauri::AppHandle, url: String) -> Res
         let st = app.state::<Sources>();
         let meta = st.save_feed(&url, name, entries)?;
         Ok(meta)
-    }).await.map_err(err)?
-}
-
-#[derive(Serialize, Deserialize)]
-pub struct DirectorySource {
-    id: usize,
-    title: String,
-    url: String,
-    #[serde(default)]
-    status: Vec<String>,
-}
-
-#[derive(Deserialize)]
-struct DirectoryPage {
-    sources: Vec<DirectorySource>,
-    #[serde(rename = "totalPages")]
-    total_pages: usize,
-}
-
-#[tauri::command]
-pub async fn source_directory_entries() -> Result<Vec<DirectorySource>> {
-    tauri::async_runtime::spawn_blocking(|| {
-        let agent: ureq::Agent = ureq::Agent::config_builder()
-            .timeout_global(Some(Duration::from_secs(30))).build().into();
-        let mut sources = Vec::new();
-        for page in 1.. {
-            let data: DirectoryPage = agent.get(format!("https://api.hydralibrary.com/sources?limit=100&page={page}"))
-                .call().map_err(err)?.body_mut().read_json().map_err(err)?;
-            if data.sources.is_empty() { break; }
-            sources.extend(data.sources.into_iter().filter(|s| Url::parse(&s.url).is_ok_and(|u| matches!(u.scheme(), "https" | "http"))));
-            if page >= data.total_pages { break; }
-        }
-        Ok(sources)
     }).await.map_err(err)?
 }
 
