@@ -436,6 +436,113 @@ pub struct Probe {
     error: Option<String>,
 }
 
+fn fitgirl_parts(page: &Url, html: &str) -> Result<Vec<DownloadFile>> {
+    let document = scraper::Html::parse_document(html);
+    let selector = scraper::Selector::parse("a[href]").expect("valid anchor selector");
+    let anchors = document
+        .select(&selector)
+        .filter_map(|a| {
+            let url = page.join(a.value().attr("href")?).ok()?;
+            if url.scheme() != "https"
+                || url.port().is_some()
+                || !url.username().is_empty()
+                || url.password().is_some()
+                || !matches!(
+                    url.host_str(),
+                    Some(
+                        "fuckingfast.net"
+                            | "fuckingfast.co"
+                            | "www.fuckingfast.net"
+                            | "www.fuckingfast.co"
+                    )
+                )
+            {
+                return None;
+            }
+            Some((url.to_string(), a.text().collect::<String>()))
+        })
+        .collect::<Vec<_>>();
+    if anchors.len() > 5000 {
+        return Err("This page exceeds the 5,000-link limit. Open it to choose files.".into());
+    }
+    let list = crate::parts::page_files_with_minimum(page, &anchors, 1).ok_or(
+        "No multipart FuckingFast download was found. Use Open page to inspect the links.",
+    )?;
+    let mut files = Vec::new();
+    for set in list.sets {
+        if let Some(message) = set.missing {
+            return Err(message);
+        }
+        for part in set.parts {
+            files.push(DownloadFile {
+                name: part.name,
+                urls: vec![part.url],
+                referer: Some(page.to_string()),
+            });
+        }
+    }
+    for extra in list.extras {
+        files.push(DownloadFile {
+            name: extra.name,
+            urls: vec![extra.url],
+            referer: Some(page.to_string()),
+        });
+    }
+    Ok(files)
+}
+
+#[tauri::command]
+pub async fn fitgirl_files(uri: String) -> Result<Vec<DownloadFile>> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let page = Url::parse(&uri).map_err(err)?;
+        if page.scheme() != "https"
+            || !matches!(
+                page.host_str(),
+                Some("fitgirl-repacks.site" | "www.fitgirl-repacks.site")
+            )
+            || page.port().is_some()
+            || !page.username().is_empty()
+            || page.password().is_some()
+        {
+            return Err("Expected an HTTPS FitGirl catalog page.".into());
+        }
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .timeout_global(Some(Duration::from_secs(25)))
+            .max_redirects(0)
+            .build()
+            .into();
+        let mut response = agent.get(page.as_str()).call().map_err(err)?;
+        if !response.status().is_success() {
+            return Err("The catalog page moved. Use Open page to check it.".into());
+        }
+        let html = response
+            .body_mut()
+            .with_config()
+            .limit(8 * 1024 * 1024)
+            .read_to_string()
+            .map_err(err)?;
+        fitgirl_parts(&page, &html)
+    })
+    .await
+    .map_err(err)?
+}
+
+#[cfg(test)]
+#[test]
+fn catalog_download_orders_parts_and_refuses_gaps() {
+    let page = Url::parse("https://fitgirl-repacks.site/example/").unwrap();
+    let html = r#"<a href="https://fuckingfast.net/b">Demo.part2.rar</a>
+        <a href="https://example.org/c">Demo.part3.rar</a>
+        <a href="https://fuckingfast.net/a">Demo.part1.rar</a>
+        <a href="https://fuckingfast.net/a">Demo.part1.rar</a>"#;
+    let files = fitgirl_parts(&page, html).unwrap();
+    assert_eq!(
+        files.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(),
+        ["Demo.part1.rar", "Demo.part2.rar"]
+    );
+    assert!(fitgirl_parts(&page, &html.replace("part2", "part3")).is_err());
+}
+
 fn probe_one(m: &Mirror) -> Probe {
     let mut p = Probe { host: m.host.clone(), kind: m.kind, speed: None, size: None, files: Vec::new(), error: None };
     if m.kind == Kind::Torrent {

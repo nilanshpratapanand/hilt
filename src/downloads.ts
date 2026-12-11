@@ -188,15 +188,17 @@ function mirrorPanel(i: number) {
   return `<section class="dl-choices" aria-label="Choose a download">
     ${options.map((m, k) => {
       const p = measured && typeof measured !== 'string' ? measured.probes[k] : undefined;
-      const issue = manualErrors.get(m) ?? p?.error;
+      const issue = manualErrors.get(m) ?? (m.host === 'FitGirl page' ? undefined : p?.error);
+      const fitgirl = m.host === 'FitGirl page';
       const verify = issue && (m.host === 'DataNodes' || m.host.startsWith('FuckingFast'));
       const pending = busy.has('manual-' + i + '-' + k);
       return `<article class="dl-choice"><div><strong>${esc(m.provider)}</strong><span class="dl-choice-host">${kindIcon(m.kind)}${esc(m.host)}</span>
         <small>${esc(m.release)}${m.size ? ` · ${esc(m.size)}` : ''}${m.uris.length > 1 ? ` · ${m.uris.length} parts` : ''}</small>
+        ${fitgirl ? '<small>Download all reads the page and fetches every part from FuckingFast, one after another.</small>' : ''}
         ${issue ? `<small class="dl-err">${esc(issue)}</small>` : ''}</div>
         ${p?.speed ? `<span>${bytes(p.speed)}/s</span>` : ''}
         <span class="dl-hit-actions">${(issue || m.kind === 'unsupported') && m.kind !== 'torrent' ? `<button class="pill ghost sm" data-dl="catch-mirror" data-index="${i}" data-option="${k}" title="Opens the host page in Hilt. Click its download button and Hilt takes the file.">${icon('external', 14)}Open page</button>` : ''}
-        ${m.kind === 'unsupported' ? '' : `<button class="pill ghost sm" data-dl="${verify ? 'verify-mirror' : 'manual'}" data-index="${i}" data-option="${k}"
+        ${fitgirl ? `<button class="pill primary sm" data-dl="fitgirl-all" data-index="${i}" data-option="${k}" ${pending ? 'disabled' : ''}>${pending ? 'Reading page…' : 'Download all'}</button>` : m.kind === 'unsupported' ? '' : `<button class="pill ghost sm" data-dl="${verify ? 'verify-mirror' : 'manual'}" data-index="${i}" data-option="${k}"
           ${pending || (engine === 'idm' && m.kind === 'torrent') ? 'disabled' : ''}>
           ${pending ? 'Checking…' : verify ? 'Verify in Hilt' : m.uris.length > 1 ? 'Download all' : 'Download'}</button>`}</span></article>`;
     }).join('')}
@@ -1043,6 +1045,7 @@ export function initDownloads(n: (msg: string, kind?: 'ok' | 'error') => void, l
         case 'quick':
           return quick(i);
         case 'manual':
+        case 'fitgirl-all':
         case 'verify-mirror': {
           const k = Number(btn.dataset.option);
           const mirror = hits[i]?.mirrors[k];
@@ -1052,6 +1055,14 @@ export function initDownloads(n: (msg: string, kind?: 'ok' | 'error') => void, l
           busy.add(key);
           redrawResults();
           try {
+            if (a === 'fitgirl-all') {
+              const files = await invoke<DlFile[]>('fitgirl_files', { uri: mirror.uris[0] });
+              await enqueue(mirror.release, { host: 'FuckingFast', kind: 'hoster', speed: null, size: null, error: null, files }, mirror);
+              manualErrors.delete(mirror);
+              open_ = null;
+              notify(`Queued ${files.length} files from FuckingFast.`);
+              return;
+            }
             if (a === 'verify-mirror') await invoke('verify_download_host', { uri: mirror.uris[0] });
             const r = await invoke<Probes>('probe_mirrors', { mirrors: [mirror] });
             const p = r.probes[0];

@@ -1909,7 +1909,7 @@ checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
 
 [[package]]
 name = "hilt"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.23.1",
  "cc",
@@ -1959,6 +1959,14 @@ dependencies = [
  "walkdir",
  "windows-sys 0.59.0",
  "zip",
+]
+
+[[package]]
+name = "hilt-kb"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

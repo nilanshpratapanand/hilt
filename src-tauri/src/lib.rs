@@ -150,6 +150,7 @@ pub fn run() {
             dl_sources::browse::browse_download_games,
             dl_sources::browse::download_game_banner,
             dl_sources::probe_mirrors,
+            dl_sources::fitgirl_files,
             dl_sources::verify_download_host,
             catch::open_catcher,
             catch::open_guided_download,

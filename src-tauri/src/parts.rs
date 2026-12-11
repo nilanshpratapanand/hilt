@@ -259,6 +259,10 @@ fn not_a_file_host(url: &Url) -> bool {
 }
 
 pub fn page_files(page: &Url, anchors: &[(String, String)]) -> Option<PageFiles> {
+    page_files_with_minimum(page, anchors, 2)
+}
+
+pub(super) fn page_files_with_minimum(page: &Url, anchors: &[(String, String)], minimum: usize) -> Option<PageFiles> {
     let mut seen = HashSet::new();
     let mut names = HashSet::new();
     let mut links = Vec::new();
@@ -288,7 +292,7 @@ pub fn page_files(page: &Url, anchors: &[(String, String)]) -> Option<PageFiles>
         .map(|l| PageLink { name: l.name, url: l.url })
         .collect();
     // One stray file on a page isn't a download list; a set, or several files, is.
-    if sets.is_empty() && extras.len() < 2 {
+    if sets.is_empty() && extras.len() < minimum {
         return None;
     }
     let sets = sets

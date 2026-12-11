@@ -1,6 +1,6 @@
 [package]
 name = "hilt"
-version = "0.1.0"
+version = "0.1.1"
 description = "Hilt mod manager"
 edition = "2024"
 
